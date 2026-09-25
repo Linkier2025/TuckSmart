@@ -1,0 +1,501 @@
+Build a mobile-first POS application called TuckSmart for small tuckshops and informal retail shops in Zimbabwe.
+
+The goal is to create a simple, reliable, and offline-first POS system that helps shop owners record sales, track stock, manage customer credit, manage change owed, and monitor business performance.
+
+Do not build unnecessary features. Focus on making the core business functions work extremely well.
+
+CORE PRINCIPLES
+
+- Simple enough for non-technical shop owners.
+- Mobile-first design.
+- Offline-first architecture.
+- Fast sales recording.
+- Clear and easy-to-understand reports.
+- No clutter.
+- No complicated accounting.
+- No employee management.
+- No payroll.
+- No AI assistant.
+- No marketplace.
+- No delivery features.
+- No cryptocurrency features.
+
+The app should feel like a real product that a tuckshop owner can use daily.
+
+BRANDING
+
+App Name: TuckSmart
+
+Theme:
+
+- Green and white
+- Light green accents
+- Rounded cards
+- Clean typography
+- Large buttons
+- Large touch targets
+- Professional but friendly
+
+Avoid black-heavy designs.
+
+AUTHENTICATION
+
+Use phone number authentication only.
+
+Do NOT require email addresses.
+
+Sign Up:
+
+- Full Name
+- Shop Name
+- Phone Number
+- Password
+- Confirm Password
+
+Login:
+
+- Phone Number
+- Password
+
+Requirements:
+
+- Session persistence
+- User remains logged in after reopening app
+- Proper logout functionality
+- Validation of inputs
+- No broken authentication flows
+
+OFFLINE-FIRST REQUIREMENT
+
+This is a critical requirement.
+
+The application must continue working without internet.
+
+The following must work offline:
+
+- Sales
+- Stock
+- Credit
+- Change owed
+- Customer records
+- Dashboard
+- Money In
+- Money Out
+- Product management
+
+Store data locally.
+
+Use an architecture that can support cloud sync later.
+
+Principle:
+
+"Record first, sync later."
+
+A shop owner must never lose the ability to make a sale because of internet issues.
+
+NAVIGATION
+
+Use a bottom navigation bar.
+
+Tabs:
+
+1. Home
+2. Sales
+3. Stock
+4. Money
+5. Profile
+
+HOME DASHBOARD
+
+Display:
+
+- Today's Sales
+- Today's Profit
+- Outstanding Credit
+- Change Owed
+
+Use a 2x2 card layout.
+
+Below the cards display:
+
+Recent Sales
+
+Each sale should display:
+
+- Time
+- Items sold
+- Total amount
+- Payment status
+
+QUICK ACTIONS
+
+Display prominently:
+
+- New Sale
+- Credit
+- Change Owed
+- Money In
+- Money Out
+
+New Sale must be the most visible button.
+
+PRODUCT MANAGEMENT
+
+Users must be able to:
+
+- Add product
+- Edit product
+- Delete product
+- Adjust stock
+
+Each product contains:
+
+- Product Name
+- Selling Price
+- Cost Price
+- Quantity in Stock
+
+Default Low Stock Threshold:
+
+2 units
+
+Display Low Stock warning when stock reaches 2 or below.
+
+SALES FLOW
+
+The sales process must be fast.
+
+Allow:
+
+- Select products
+- Edit quantity
+- Manual quantity entry
+- Remove items from cart
+- Add more items
+
+Display:
+
+- Items
+- Quantities
+- Unit Price
+- Subtotal
+- Total
+
+CHECKOUT
+
+Fields:
+
+Amount Received
+
+Buttons:
+
+- Exact Amount
+- Complete Sale
+
+Logic:
+
+If Amount Received = Total
+
+Sale completes normally.
+
+If Amount Received > Total
+
+Calculate change automatically.
+
+If Amount Received < Total
+
+Do not allow completion as a fully paid sale.
+
+Allow:
+
+- Add remaining payment
+- Convert balance to credit
+
+CHANGE OWED SYSTEM
+
+Sometimes the shop owner cannot provide full change.
+
+Example:
+
+Sale = $7
+
+Customer pays = $10
+
+Required change = $3
+
+If the shop cannot provide the $3:
+
+Record Change Owed.
+
+Store:
+
+- Customer Name
+- Amount Owed
+- Date
+- Status
+
+PARTIAL CHANGE PAYMENTS
+
+This feature is mandatory.
+
+Example:
+
+Customer is owed $5.
+
+Shop later gives customer $2.
+
+System updates:
+
+Original Change Owed = $5
+
+Paid Back = $2
+
+Remaining Change Owed = $3
+
+Allow multiple partial change settlements.
+
+Display:
+
+- Original Amount
+- Amount Paid Back
+- Remaining Balance
+
+Allow marking as fully settled once remaining balance reaches zero.
+
+CREDIT SYSTEM
+
+Allow customers to buy now and pay later.
+
+Store:
+
+- Customer Name
+- Items Purchased
+- Original Amount
+- Amount Paid
+- Remaining Balance
+- Date
+- Status
+
+PARTIAL CREDIT PAYMENTS
+
+Mandatory feature.
+
+Example:
+
+Original Credit = $20
+
+Customer pays $5.
+
+System updates:
+
+Paid = $5
+
+Remaining = $15
+
+Customer later pays another $5.
+
+Remaining = $10
+
+Continue until fully paid.
+
+Allow unlimited partial payments.
+
+CREDIT COLLECTION RULE
+
+When credit money is collected:
+
+Increase Today's Sales by the amount actually collected today.
+
+Do not double count the original sale.
+
+MONEY SECTION
+
+Create:
+
+Money In
+
+Fields:
+
+- Amount
+- Reason
+- Date
+
+Money Out
+
+Fields:
+
+- Amount
+- Reason
+- Date
+
+Examples:
+
+Money Out:
+
+- Transport
+- Electricity
+- Supplies
+- Other
+
+CASH CONTROL
+
+If available cash balance is insufficient:
+
+Reject Money Out transaction.
+
+Display clear error message.
+
+PROFIT CALCULATIONS
+
+Profit Formula:
+
+(Selling Price - Cost Price) × Quantity Sold
+
+Today's Profit must update automatically.
+
+PROFILE PAGE
+
+Keep the Profile page simple.
+
+DO NOT add unnecessary settings.
+
+Profile Page should contain:
+
+- Profile Picture
+- Full Name
+- Shop Name
+- Phone Number
+
+Buttons:
+
+- Edit Profile
+- Change Password
+- Logout
+
+Nothing else.
+
+Do not include:
+
+- Notifications
+- Appearance settings
+- Backup settings
+- Complex preferences
+- Advanced settings
+
+Keep it simple.
+
+EDIT PROFILE
+
+Allow editing:
+
+- Full Name
+- Shop Name
+- Phone Number
+- Profile Picture
+
+Changes should save correctly.
+
+REPORTING
+
+Simple reports only.
+
+Display:
+
+Today's:
+
+- Sales
+- Profit
+
+This Week:
+
+- Sales
+- Profit
+
+This Month:
+
+- Sales
+- Profit
+
+No complicated charts.
+
+Simple cards and summaries only.
+
+EMPTY STATES
+
+Display friendly messages.
+
+Examples:
+
+"No products yet."
+
+"No sales yet."
+
+"No outstanding credit."
+
+"No change owed."
+
+ERROR HANDLING
+
+Prevent:
+
+- Crashes
+- Blank screens
+- Broken navigation
+- Frozen loading screens
+
+Display user-friendly messages.
+
+SAMPLE DATA
+
+Create sample products:
+
+- Bread
+- Milk
+- Coca-Cola
+- Sugar
+- Water
+- Cooking Oil
+- Biscuits
+
+Include sample:
+
+- Sales
+- Credit records
+- Change owed records
+
+TESTING REQUIREMENTS
+
+Verify:
+
+1. Normal Sale
+2. Sale with Change
+3. Change Owed
+4. Partial Change Settlement
+5. Credit Sale
+6. Partial Credit Payment
+7. Multiple Credit Payments
+8. Product Stock Reduction
+9. Low Stock Alert
+10. Money In
+11. Money Out
+12. Insufficient Funds Protection
+13. Login
+14. Logout
+15. Offline Usage
+16. Profile Editing
+
+Before considering the prototype complete, ensure:
+
+- No broken buttons
+- No duplicate actions
+- No incorrect calculations
+- No blank screens
+- No stock update issues
+- No credit update issues
+- No change owed update issues
+
+Build a functional mobile application prototype, not just UI mockups.
+
+Prioritize:
+
+Simple → Fast → Offline → Reliable → Easy to Use.

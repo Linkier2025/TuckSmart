@@ -1,6 +1,6 @@
-# [Project name]
+# TuckSmart POS
 
-_Replace the heading above with the project's name, and this line with one sentence describing what this app does for users._
+TuckSmart is a mobile-first, local-first point-of-sale app for Zimbabwean tuckshop owners.
 
 ## Run & Operate
 
@@ -22,23 +22,30 @@ _Replace the heading above with the project's name, and this line with one sente
 
 ## Where things live
 
-_Populate as you build — short repo map plus pointers to the source-of-truth file for DB schema, API contracts, theme files, etc._
+- `artifacts/tucksmart-pos/src/App.tsx` — application shell, local data model, navigation, and core POS flows.
+- `artifacts/tucksmart-pos/src/index.css` — responsive visual system and mobile/desktop layout.
+- `attached_assets/` — original TuckSmart brief and reference screens.
 
 ## Architecture decisions
 
-_Populate as you build — non-obvious choices a reader couldn't infer from the code (3-5 bullets)._
+- The first build is local-first: sales, stock, credit, change owed, cash movements, profile, and session state persist in browser localStorage.
+- All money is stored as numeric dollar values and formatted at the UI boundary to two decimal places.
+- Credit collections write both a payment record and a cash transaction so today's sales and drawer balance stay separate and auditable.
 
 ## Product
 
-_Describe the high-level user-facing capabilities of this app once they exist._
+- Dashboard with daily sales/profit, cash drawer, credit, change owed, recent sales, and quick actions.
+- Fast checkout with cash, credit, mobile money, partial credit, and change-owed flows.
+- Stock CRUD and quantity adjustment with low-stock alerts.
+- Money in/out with insufficient-funds protection, credit/change settlement, reports, and profile editing.
 
 ## User preferences
 
-_Populate as you build — explicit user instructions worth remembering across sessions._
+- Keep the experience simple, friendly, mobile-first, and focused on daily shop operations.
 
 ## Gotchas
 
-_Populate as you build — sharp edges, "always run X before Y" rules._
+- The app intentionally does not require the API server for the core prototype; this keeps recording available without internet.
 
 ## Pointers
 

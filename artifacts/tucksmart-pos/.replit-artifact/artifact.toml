@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "TuckSmart POS"
+description = "A mobile-first, offline-first point of sale app for Zimbabwean tuckshop owners to record sales, manage stock, track credit and change owed, control cash, and monitor business performance."
+version = "1.0.0"
+id = "artifacts/tucksmart-pos"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 26180
+
+[services.development]
+run = "pnpm --filter @workspace/tucksmart-pos run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/tucksmart-pos", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/tucksmart-pos/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "26180"
+BASE_PATH = "/"
