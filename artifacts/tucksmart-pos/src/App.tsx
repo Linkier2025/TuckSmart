@@ -26,23 +26,6 @@ const dayKey = (value: string | Date) => new Date(value).toISOString().slice(0, 
 const money = (value: number) => `$${value.toFixed(2)}`;
 const initials = (name: string) => name.split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase() || 'TS';
 
-const seedProducts: Product[] = [
-  { id: 1, name: 'Bread', category: 'Bakery', price: 1.1, cost: .82, stock: 18 },
-  { id: 2, name: 'Milk 500ml', category: 'Dairy', price: .85, cost: .62, stock: 12 },
-  { id: 3, name: 'Coca-Cola', category: 'Beverages', price: .7, cost: .48, stock: 24 },
-  { id: 4, name: 'Sugar 1kg', category: 'Grocery', price: 1.45, cost: 1.12, stock: 7 },
-  { id: 5, name: 'Water 500ml', category: 'Beverages', price: .45, cost: .22, stock: 28 },
-  { id: 6, name: 'Cooking Oil 1L', category: 'Grocery', price: 3.85, cost: 3.2, stock: 3 },
-  { id: 7, name: 'Biscuits', category: 'Snacks', price: .65, cost: .4, stock: 2 },
-];
-const seedSales: Sale[] = [
-  { id: 1, items: [{ productId: 1, name: 'Bread', quantity: 2 }, { productId: 3, name: 'Coca-Cola', quantity: 1 }], amount: 2.9, paidAmount: 2.9, profit: .58, method: 'Cash', date: new Date(new Date().setHours(9, 17, 0, 0)).toISOString() },
-  { id: 2, items: [{ productId: 4, name: 'Sugar 1kg', quantity: 1 }, { productId: 2, name: 'Milk 500ml', quantity: 1 }], amount: 2.3, paidAmount: 2.3, profit: .56, method: 'Mobile Money', date: new Date(new Date().setHours(10, 42, 0, 0)).toISOString() },
-  { id: 3, items: [{ productId: 5, name: 'Water 500ml', quantity: 3 }], amount: 1.35, paidAmount: 1.35, profit: .69, method: 'Cash', date: new Date(Date.now() - 86400000).toISOString() },
-];
-const seedCredits: Credit[] = [{ id: 1, customer: 'Tinashe Moyo', phone: '077 421 9082', original: 8.2, paid: 3.2, items: 'Bread, sugar, cooking oil', date: new Date(Date.now() - 86400000 * 3).toISOString(), payments: [{ amount: 3.2, date: new Date(Date.now() - 86400000).toISOString() }] }];
-const seedChange: ChangeOwed[] = [{ id: 1, customer: 'Rudo Chikore', phone: '071 889 3001', original: 1.25, paid: .25, date: new Date(Date.now() - 86400000).toISOString(), payments: [{ amount: .25, date: new Date().toISOString() }] }];
-const seedCash: CashTx[] = [{ id: 1, type: 'in', amount: 85, reason: 'Opening float', date: new Date(Date.now() - 86400000 * 2).toISOString() }, { id: 2, type: 'out', amount: 12, reason: 'Supplier payment', date: new Date(Date.now() - 86400000).toISOString() }];
 const defaultProfile: Profile = { fullName: 'Amai Tendai', shopName: 'Mbare Corner Tuckshop', phone: '077 614 3208', password: 'tucksmart' };
 
 function useStoredState<T>(key: string, initial: T | (() => T)) {
@@ -65,11 +48,11 @@ function AppContent() {
   const [location, setLocation] = useLocation();
   const [isAuthed, setAuthed] = useState(() => localStorage.getItem('ts_session') !== 'logged_out');
   const [profile, setProfile] = useStoredState<Profile>('ts_profile', defaultProfile);
-  const [products, setProducts] = useStoredState<Product[]>('ts_products', seedProducts);
-  const [sales, setSales] = useStoredState<Sale[]>('ts_sales', seedSales);
-  const [credits, setCredits] = useStoredState<Credit[]>('ts_credits', seedCredits);
-  const [changeOwed, setChangeOwed] = useStoredState<ChangeOwed[]>('ts_change', seedChange);
-  const [cashTx, setCashTx] = useStoredState<CashTx[]>('ts_cash', seedCash);
+  const [products, setProducts] = useStoredState<Product[]>('ts_products_v2', []);
+  const [sales, setSales] = useStoredState<Sale[]>('ts_sales_v2', []);
+  const [credits, setCredits] = useStoredState<Credit[]>('ts_credits_v2', []);
+  const [changeOwed, setChangeOwed] = useStoredState<ChangeOwed[]>('ts_change_v2', []);
+  const [cashTx, setCashTx] = useStoredState<CashTx[]>('ts_cash_v2', []);
   const [toast, setToast] = useState('');
   const [modal, setModal] = useState<'product' | 'money-in' | 'money-out' | 'credit' | 'change' | 'profile' | 'password' | null>(null);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
@@ -88,21 +71,21 @@ function AppContent() {
 
   const path = location === '/' ? '/' : location.replace(/\/$/, '');
   const page = path === '/' ? 'home' : path.slice(1);
-  const isNewSale = page === 'sale';
   const title = page === 'home' ? profile.shopName : page === 'sale' ? 'New sale' : page === 'stock' ? 'Products' : page === 'sales' ? 'Sales history' : page === 'money' ? 'Money' : page === 'credit' ? 'Credit' : page === 'change' ? 'Change owed' : page === 'reports' ? 'Reports' : page === 'profile' ? 'Profile' : 'TuckSmart';
 
   const handleLogout = () => { setAuthed(false); localStorage.setItem('ts_session', 'logged_out'); setLocation('/'); };
+  const goBack = () => { if (window.history.length > 1) window.history.back(); else go('/'); };
   return (
     <div className="app-shell">
       <Sidebar page={page} profile={profile} outstandingCredit={outstandingCredit} outstandingChange={outstandingChange} />
       <main className="main-area">
         <header className="topbar">
-          <div><div className="topbar-title">{title}</div><div className="topbar-date">{new Intl.DateTimeFormat('en', { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date())}</div></div>
+          <div className="topbar-leading">{page !== 'home' && <button className="icon-btn topbar-back" onClick={goBack} aria-label="Go back" data-testid="button-topbar-back"><ArrowLeft size={18} /></button>}<div><div className="topbar-title">{title}</div><div className="topbar-date">{new Intl.DateTimeFormat('en', { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date())}</div></div></div>
           <div className="topbar-actions"><div className="sync-pill"><span className="sync-dot" /> Saved offline</div><div className="user-chip"><span>{profile.fullName}</span><div className="avatar">{initials(profile.fullName)}</div></div></div>
         </header>
         <div className="content"><div className="content-inner fade-up">
           {page === 'home' && <HomePage dailySales={dailySales} dailyProfit={dailyProfit} cashBalance={cashBalance} outstandingCredit={outstandingCredit} outstandingChange={outstandingChange} sales={sales} go={go} />}
-          {page === 'sale' && <NewSalePage products={products} setProducts={setProducts} setSales={setSales} credits={credits} setCredits={setCredits} changeOwed={changeOwed} setChangeOwed={setChangeOwed} notify={notify} go={go} />}
+          {page === 'sale' && <SalePageMobile products={products} setProducts={setProducts} setSales={setSales} credits={credits} setCredits={setCredits} changeOwed={changeOwed} setChangeOwed={setChangeOwed} notify={notify} go={go} />}
           {page === 'stock' && <StockPageCompact products={products} setProducts={setProducts} notify={notify} openProduct={(item) => { setEditingProduct(item); setModal('product'); }} onAdd={() => { setEditingProduct(null); setModal('product'); }} />}
           {page === 'sales' && <SalesPage sales={sales} />}
           {page === 'money' && <MoneyPage cashBalance={cashBalance} cashTx={cashTx} setCashTx={setCashTx} notify={notify} open={(kind) => setModal(kind)} />}
@@ -117,8 +100,8 @@ function AppContent() {
       {modal === 'product' && <ProductModal product={editingProduct} onClose={() => setModal(null)} onSave={(draft) => { setProducts((items) => editingProduct ? items.map((item) => item.id === editingProduct.id ? { ...draft, id: item.id } : item) : [...items, { ...draft, id: Date.now() }]); setModal(null); notify(editingProduct ? 'Product updated' : 'Product added to stock'); }} />}
       {modal === 'money-in' && <MoneyModal type="in" onClose={() => setModal(null)} onSave={(tx) => { setCashTx((items) => [...items, { ...tx, id: Date.now() }]); setModal(null); notify('Money in recorded'); }} />}
       {modal === 'money-out' && <MoneyModal type="out" balance={cashBalance} onClose={() => setModal(null)} onSave={(tx) => { setCashTx((items) => [...items, { ...tx, id: Date.now() }]); setModal(null); notify('Money out recorded'); }} />}
-      {modal === 'credit' && selectedRecord && <SettlementModal type="credit" record={selectedRecord as Credit} onClose={() => setModal(null)} onSave={(amount) => { setCredits((items) => items.map((item) => item.id === selectedRecord.id ? { ...item, paid: item.paid + amount, payments: [...item.payments, { amount, date: today() }] } : item)); setCashTx((items) => [...items, { id: Date.now(), type: 'in', amount, reason: `Credit collected · ${selectedRecord.customer}`, date: today() }]); setModal(null); notify('Credit payment saved'); }} />}
-      {modal === 'change' && selectedRecord && <SettlementModal type="change" record={selectedRecord as ChangeOwed} onClose={() => setModal(null)} onSave={(amount) => { setChangeOwed((items) => items.map((item) => item.id === selectedRecord.id ? { ...item, paid: item.paid + amount, payments: [...item.payments, { amount, date: today() }] } : item)); setCashTx((items) => [...items, { id: Date.now(), type: 'out', amount, reason: `Change repaid · ${selectedRecord.customer}`, date: today() }]); setModal(null); notify('Change repayment saved'); }} />}
+      {modal === 'credit' && selectedRecord && <SettlementModal type="credit" record={selectedRecord as Credit} onClose={() => { setModal(null); setSelectedRecord(null); }} onSave={(amount) => { const record = selectedRecord as Credit; setCredits((items) => items.map((item) => item.id === record.id ? { ...item, paid: Math.min(item.original, item.paid + amount), payments: [...item.payments, { amount, date: today() }] } : item)); setCashTx((items) => [...items, { id: Date.now(), type: 'in', amount, reason: `Credit collected · ${record.customer}`, date: today() }]); setModal(null); setSelectedRecord(null); notify('Credit payment saved'); }} />}
+      {modal === 'change' && selectedRecord && <SettlementModal type="change" record={selectedRecord as ChangeOwed} onClose={() => { setModal(null); setSelectedRecord(null); }} onSave={(amount) => { const record = selectedRecord as ChangeOwed; setChangeOwed((items) => items.map((item) => item.id === record.id ? { ...item, paid: Math.min(item.original, item.paid + amount), payments: [...item.payments, { amount, date: today() }] } : item)); setCashTx((items) => [...items, { id: Date.now(), type: 'out', amount, reason: `Change repaid · ${record.customer}`, date: today() }]); setModal(null); setSelectedRecord(null); notify('Change repayment saved'); }} />}
       {modal === 'profile' && <ProfileModal profile={profile} onClose={() => setModal(null)} onSave={(next) => { setProfile(next); setModal(null); notify('Profile saved'); }} />}
       {modal === 'password' && <PasswordModal profile={profile} onClose={() => setModal(null)} onSave={(password) => { setProfile((current) => ({ ...current, password })); setModal(null); notify('Password changed'); }} />}
       {toast && <div className="toast-message" role="status">{toast}</div>}
@@ -146,6 +129,68 @@ function Metric({ icon: Icon, label, value, tone, onClick, testId }: { icon: typ
 }
 function QuickAction({ icon: Icon, title, caption, onClick }: { icon: typeof ShoppingCart; title: string; caption?: string; onClick: () => void }) { return <button className="quick-action" onClick={onClick} data-testid={`button-quick-${title.toLowerCase().replaceAll(' ', '-')}`}><Icon size={19} /><span><span className="quick-title block">{title}</span>{caption && <span className="quick-caption block">{caption}</span>}</span></button>; }
 function SaleRow({ sale }: { sale: Sale }) { return <div className="sale-row" data-testid={`row-sale-${sale.id}`}><div className="sale-avatar"><ReceiptText size={17} /></div><div className="row-main"><div className="row-title">{sale.items.map((item) => `${item.quantity}× ${item.name}`).join(', ')}</div><div className="row-meta">{sale.method} · {new Date(Number(sale.date) || sale.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div></div><div className="row-amount">{money(sale.amount)}</div></div>; }
+
+function SalePageMobile({ products, setProducts, setSales, credits, setCredits, changeOwed, setChangeOwed, notify, go }: { products: Product[]; setProducts: React.Dispatch<React.SetStateAction<Product[]>>; setSales: React.Dispatch<React.SetStateAction<Sale[]>>; credits: Credit[]; setCredits: React.Dispatch<React.SetStateAction<Credit[]>>; changeOwed: ChangeOwed[]; setChangeOwed: React.Dispatch<React.SetStateAction<ChangeOwed[]>>; notify: (message: string) => void; go: (path: string) => void }) {
+  const [tab, setTab] = useState<'products' | 'cart'>('products');
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState('All');
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [method, setMethod] = useState('Cash');
+  const [received, setReceived] = useState('');
+  const [customer, setCustomer] = useState('');
+  const [phone, setPhone] = useState('');
+  const [cannotChange, setCannotChange] = useState(false);
+  const [shortfallCredit, setShortfallCredit] = useState(false);
+  const categories = ['All', ...Array.from(new Set(products.map((product) => product.category)))];
+  const visible = products.filter((product) => product.name.toLowerCase().includes(query.toLowerCase()) && (category === 'All' || product.category === category));
+  const total = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const receivedValue = method === 'Mobile Money' ? total : Number(received) || 0;
+  const change = Math.max(0, receivedValue - total);
+  const shortfall = Math.max(0, total - receivedValue);
+  const add = (product: Product) => {
+    if (product.stock < 1) return;
+    setCart((items) => {
+      const existing = items.find((item) => item.id === product.id);
+      return existing ? items.map((item) => item.id === product.id ? { ...item, quantity: Math.min(item.quantity + 1, product.stock) } : item) : [...items, { ...product, quantity: 1 }];
+    });
+    notify(`${product.name} added`);
+  };
+  const adjust = (id: number, delta: number) => setCart((items) => items.flatMap((item) => item.id === id ? (item.quantity + delta <= 0 ? [] : [{ ...item, quantity: Math.min(item.quantity + delta, item.stock) }]) : [item]));
+  const complete = () => {
+    if (!cart.length) return notify('Add at least one product to the cart');
+    if (method === 'Cash' && receivedValue < total && !shortfallCredit) return notify('Payment is short. Choose credit for the balance or enter more.');
+    if ((shortfallCredit || method === 'Credit') && !customer.trim()) return notify('Add the customer name for this credit');
+    const paidAmount = method === 'Credit' ? 0 : Math.min(receivedValue, total);
+    const sale: Sale = { id: Date.now(), items: cart.map((item) => ({ productId: item.id, name: item.name, quantity: item.quantity })), amount: total, paidAmount, profit: cart.reduce((sum, item) => sum + (item.price - item.cost) * item.quantity, 0), method, date: today() };
+    setSales((items) => [sale, ...items]);
+    setProducts((items) => items.map((product) => { const item = cart.find((cartItem) => cartItem.id === product.id); return item ? { ...product, stock: product.stock - item.quantity } : product; }));
+    if (method === 'Credit' || shortfallCredit) setCredits((items) => [...items, { id: Date.now() + 1, customer: customer.trim(), phone, original: method === 'Credit' ? total : shortfall, paid: 0, items: cart.map((item) => item.name).join(', '), date: today(), payments: [] }]);
+    if (method === 'Cash' && cannotChange && change > 0) setChangeOwed((items) => [...items, { id: Date.now() + 2, customer: customer.trim() || 'Walk-in customer', phone, original: change, paid: 0, date: today(), payments: [] }]);
+    notify('Sale completed and stock updated');
+    go('/');
+  };
+  const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+  return <div className="sale-page">
+    <div className="sale-tabs" role="tablist">
+      <button className={`sale-tab ${tab === 'products' ? 'active' : ''}`} onClick={() => setTab('products')} role="tab" aria-selected={tab === 'products'} data-testid="tab-sale-products"><Package size={16} /> Products</button>
+      <button className={`sale-tab ${tab === 'cart' ? 'active' : ''}`} onClick={() => setTab('cart')} role="tab" aria-selected={tab === 'cart'} data-testid="tab-sale-cart"><ShoppingCart size={16} /> Cart <span className="sale-tab-count">{cartCount}</span></button>
+    </div>
+    {tab === 'products' ? <section>
+      <div className="toolbar"><div className="search-box"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search products" data-testid="input-sale-search" /></div><select className="filter-select" value={category} onChange={(event) => setCategory(event.target.value)} data-testid="select-sale-category">{categories.map((item) => <option key={item}>{item}</option>)}</select></div>
+      <div className="sale-products">{visible.map((product) => <button key={product.id} className="sale-product" disabled={product.stock < 1} onClick={() => add(product)} data-testid={`button-add-product-${product.id}`}><div className="flex justify-between gap-2"><span className="product-name">{product.name}</span><Plus size={16} color="#238057" /></div><div className="product-category">{product.category}</div><div className="product-price">{money(product.price)}</div><div className="stock-line"><span>{product.stock} in stock</span>{product.stock < 3 ? <span className="stock-low">Low</span> : <span className="stock-ok">Ready</span>}</div></button>)}</div>
+      {!visible.length && <div className="card empty-state"><div className="empty-icon"><Package size={22} /></div><h3>No products yet</h3><p>Add your products before starting a sale.</p><button className="btn btn-primary" onClick={() => go('/stock')} data-testid="button-go-products"><Plus size={15} /> Add product</button></div>}
+    </section> : <section className="card card-pad sale-cart-panel">
+      <div className="section-head mt-0"><div><div className="section-title">Cart <span className="muted">({cartCount})</span></div><div className="muted text-[11px] mt-1">Review the sale before saving it</div></div><ShoppingCart size={19} color="#1b8154" /></div>
+      {cart.length ? <div className="cart-items">{cart.map((item) => <div className="cart-line" key={item.id}><div className="row-main"><div className="row-title">{item.name}</div><div className="row-meta">{money(item.price)} each</div></div><div className="qty-controls"><button onClick={() => adjust(item.id, -1)} data-testid={`button-minus-cart-${item.id}`}><Minus size={13} /></button><span>{item.quantity}</span><button onClick={() => adjust(item.id, 1)} data-testid={`button-plus-cart-${item.id}`}><Plus size={13} /></button></div><strong className="text-[13px] text-[#176744]">{money(item.price * item.quantity)}</strong><button className="icon-btn !w-7 !h-7 !border-0 !bg-transparent !text-[#bd625b]" onClick={() => setCart((items) => items.filter((entry) => entry.id !== item.id))} data-testid={`button-remove-cart-${item.id}`}><Trash2 size={14} /></button></div>)}</div> : <div className="empty-state !py-8"><div className="empty-icon"><ShoppingCart size={21} /></div><h3>Your cart is empty</h3><p>Switch to Products to add items.</p><button className="btn btn-light" onClick={() => setTab('products')} data-testid="button-browse-products"><Package size={15} /> Browse products</button></div>}
+      <div className="cart-total"><span>Subtotal</span><strong>{money(total)}</strong></div>
+      {cart.length > 0 && <div className="grid gap-4"><div><label className="field"><span>Payment method</span></label><div className="payment-methods mt-2">{['Cash', 'Credit', 'Mobile Money'].map((item) => <button key={item} className={`payment-method ${method === item ? 'active' : ''}`} onClick={() => { setMethod(item); setShortfallCredit(false); if (item === 'Mobile Money') setReceived(total.toFixed(2)); }} data-testid={`button-payment-${item.toLowerCase().replace(' ', '-')}`}>{item}</button>)}</div></div>
+        {method !== 'Credit' && <div><label className="field"><span>Amount received</span></label><div className="amount-shortcuts mt-2"><button onClick={() => setReceived(total.toFixed(2))} data-testid="button-exact-amount">Exact {money(total)}</button>{[1, 2, 5, 10, 20].map((amount) => <button key={amount} onClick={() => setReceived((Number(received) + amount).toFixed(2))} data-testid={`button-received-${amount}`}>+${amount}</button>)}</div><input className="field-input mt-2 w-full min-h-[44px] rounded-[12px] border border-[#dce9e0] px-3 outline-none" value={received} onChange={(event) => setReceived(event.target.value)} type="number" min="0" step=".01" placeholder="Or enter amount" data-testid="input-amount-received" />{shortfall > 0 && <div className="notice danger-notice mt-2"><CircleDollarSign size={15} /><span>Short by {money(shortfall)}. <button className="underline font-bold" onClick={() => setShortfallCredit(true)} data-testid="button-convert-credit">Record balance as credit</button></span></div>}{change > 0 && <div className="notice success-notice mt-2"><CheckCircle2 size={15} /><span>Change due: <strong>{money(change)}</strong>{method === 'Cash' && <label className="ml-2"><input type="checkbox" checked={cannotChange} onChange={(event) => setCannotChange(event.target.checked)} data-testid="checkbox-change-owed" /> record as owed</label>}</span></div>}</div>}
+        {(method === 'Credit' || shortfallCredit || cannotChange) && <div className="form-grid"><div className="field"><label>Customer name</label><input value={customer} onChange={(event) => setCustomer(event.target.value)} placeholder="e.g. Tariro Moyo" data-testid="input-sale-customer" /></div><div className="field"><label>Phone (optional)</label><input value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="07..." data-testid="input-sale-phone" /></div></div>}
+        <button className="btn btn-primary btn-full min-h-[48px]" onClick={complete} data-testid="button-complete-sale"><CheckCircle2 size={17} /> Complete sale · {money(total)}</button>
+      </div>}
+    </section>}
+  </div>;
+}
 
 function NewSalePage({ products, setProducts, setSales, credits, setCredits, changeOwed, setChangeOwed, notify, go }: { products: Product[]; setProducts: React.Dispatch<React.SetStateAction<Product[]>>; setSales: React.Dispatch<React.SetStateAction<Sale[]>>; credits: Credit[]; setCredits: React.Dispatch<React.SetStateAction<Credit[]>>; changeOwed: ChangeOwed[]; setChangeOwed: React.Dispatch<React.SetStateAction<ChangeOwed[]>>; notify: (message: string) => void; go: (path: string) => void }) {
   const [query, setQuery] = useState('');
@@ -216,7 +261,27 @@ function Modal({ title, children, onClose }: { title: string; children: ReactNod
 function ProductModal({ product, onClose, onSave }: { product: Product | null; onClose: () => void; onSave: (product: Omit<Product, 'id'>) => void }) { const [draft, setDraft] = useState<Omit<Product, 'id'>>({ name: product?.name || '', category: product?.category || 'Grocery', price: product?.price || 0, cost: product?.cost || 0, stock: product?.stock || 0 }); const [error, setError] = useState(''); const submit = (event: FormEvent) => { event.preventDefault(); if (!draft.name.trim() || draft.price <= 0) return setError('Add a product name and a selling price.'); onSave(draft); }; return <Modal title={product ? 'Edit product' : 'Add product'} onClose={onClose}><form className="form-grid" onSubmit={submit}><div className="field full"><label>Product name</label><input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="e.g. Mazoe Orange Crush" data-testid="input-product-name" /></div><div className="field"><label>Category</label><select value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value })} data-testid="select-product-category"><option>Grocery</option><option>Beverages</option><option>Bakery</option><option>Dairy</option><option>Snacks</option></select></div><div className="field"><label>Stock units</label><input type="number" min="0" value={draft.stock} onChange={(e) => setDraft({ ...draft, stock: Number(e.target.value) })} data-testid="input-product-stock" /></div><div className="field"><label>Selling price</label><input type="number" min="0" step=".01" value={draft.price || ''} onChange={(e) => setDraft({ ...draft, price: Number(e.target.value) })} data-testid="input-product-price" /></div><div className="field"><label>Cost price</label><input type="number" min="0" step=".01" value={draft.cost || ''} onChange={(e) => setDraft({ ...draft, cost: Number(e.target.value) })} data-testid="input-product-cost" /></div>{error && <div className="field-error field full">{error}</div>}<div className="form-actions field full"><button type="button" className="btn btn-ghost" onClick={onClose} data-testid="button-cancel-product">Cancel</button><button className="btn btn-primary" type="submit" data-testid="button-save-product"><Check size={15} /> Save product</button></div></form></Modal>; }
 
 function MoneyModal({ type, balance = 0, onClose, onSave }: { type: 'in' | 'out'; balance?: number; onClose: () => void; onSave: (tx: Omit<CashTx, 'id'>) => void }) { const [amount, setAmount] = useState(''); const [reason, setReason] = useState(''); const [error, setError] = useState(''); const submit = (event: FormEvent) => { event.preventDefault(); const value = Number(amount); if (!value || value <= 0) return setError('Enter an amount greater than zero.'); if (type === 'out' && value > balance) return setError(`Only ${money(balance)} is available in the drawer.`); if (!reason.trim()) return setError('Add a short reason for this movement.'); onSave({ type, amount: value, reason: reason.trim(), date: today() }); }; return <Modal title={type === 'in' ? 'Record money in' : 'Record money out'} onClose={onClose}><form className="grid gap-4" onSubmit={submit}><div className="notice">{type === 'in' ? <ArrowDownToLine size={16} /> : <ArrowUpFromLine size={16} />}<span>{type === 'in' ? 'Add cash put into the drawer.' : `Available now: ${money(balance)}. Money out cannot exceed this.`}</span></div><div className="field"><label>Amount</label><input autoFocus type="number" step=".01" min="0" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" data-testid={`input-money-${type}-amount`} /></div><div className="field"><label>Reason</label><input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={type === 'in' ? 'e.g. Opening float' : 'e.g. Supplier payment'} data-testid={`input-money-${type}-reason`} /></div>{error && <div className="field-error">{error}</div>}<div className="form-actions"><button type="button" className="btn btn-ghost" onClick={onClose} data-testid="button-cancel-money">Cancel</button><button type="submit" className="btn btn-primary" data-testid={`button-save-money-${type}`}>{type === 'in' ? 'Record money in' : 'Record money out'}</button></div></form></Modal>; }
-function SettlementModal({ type, record, onClose, onSave }: { type: 'credit' | 'change'; record: Credit | ChangeOwed; onClose: () => void; onSave: (amount: number) => void }) { const [amount, setAmount] = useState(''); const remaining = record.original - record.paid; const submit = (event: FormEvent) => { event.preventDefault(); const value = Number(amount); if (!value || value <= 0 || value > remaining) return; onSave(value); }; return <Modal title={type === 'credit' ? `Collect from ${record.customer}` : `Settle ${record.customer}'s change`} onClose={onClose}><form className="grid gap-4" onSubmit={submit}><div className="summary-mini"><label>Remaining balance</label><strong>{money(remaining)}</strong></div><div className="field"><label>Amount {type === 'credit' ? 'collected' : 'paid back'}</label><input autoFocus type="number" min="0" max={remaining} step=".01" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" data-testid={`input-settlement-${type}`} /></div><button className="btn btn-primary btn-full" type="submit" disabled={!Number(amount) || Number(amount) > remaining} data-testid={`button-save-settlement-${type}`}><Check size={16} /> Save payment</button></form></Modal>; }
+function SettlementModal({ type, record, onClose, onSave }: { type: 'credit' | 'change'; record: Credit | ChangeOwed; onClose: () => void; onSave: (amount: number) => void }) {
+  const [amount, setAmount] = useState('');
+  const [error, setError] = useState('');
+  const remaining = Math.max(0, record.original - record.paid);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const value = Number(amount);
+    if (!Number.isFinite(value) || value <= 0) return setError('Enter an amount greater than zero.');
+    if (value > remaining) return setError(`Enter ${money(remaining)} or less.`);
+    setError('');
+    onSave(value);
+  };
+  return <Modal title={type === 'credit' ? `Collect from ${record.customer}` : `Settle ${record.customer}'s change`} onClose={onClose}>
+    <form className="grid gap-4" onSubmit={submit}>
+      <div className="summary-mini"><label>Remaining balance</label><strong>{money(remaining)}</strong></div>
+      <div className="field"><label>Amount {type === 'credit' ? 'collected' : 'paid back'}</label><input autoFocus type="number" min="0.01" max={remaining} step=".01" value={amount} onChange={(e) => { setAmount(e.target.value); setError(''); }} placeholder="0.00" data-testid={`input-settlement-${type}`} /></div>
+      {error && <div className="field-error">{error}</div>}
+      <button className="btn btn-primary btn-full" type="submit" disabled={!remaining} data-testid={`button-save-settlement-${type}`}><Check size={16} /> Save payment</button>
+    </form>
+  </Modal>;
+}
 function ProfileModal({ profile, onClose, onSave }: { profile: Profile; onClose: () => void; onSave: (profile: Profile) => void }) { const [draft, setDraft] = useState(profile); return <Modal title="Edit profile" onClose={onClose}><form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); onSave(draft); }}><div className="field"><label>Full name</label><input value={draft.fullName} onChange={(e) => setDraft({ ...draft, fullName: e.target.value })} data-testid="input-profile-name" /></div><div className="field"><label>Shop name</label><input value={draft.shopName} onChange={(e) => setDraft({ ...draft, shopName: e.target.value })} data-testid="input-profile-shop" /></div><div className="field"><label>Phone</label><input value={draft.phone} onChange={(e) => setDraft({ ...draft, phone: e.target.value })} data-testid="input-profile-phone" /></div><div className="form-actions"><button type="button" className="btn btn-ghost" onClick={onClose} data-testid="button-cancel-profile">Cancel</button><button className="btn btn-primary" type="submit" data-testid="button-save-profile"><Check size={15} /> Save changes</button></div></form></Modal>; }
 function PasswordModal({ profile, onClose, onSave }: { profile: Profile; onClose: () => void; onSave: (password: string) => void }) { const [current, setCurrent] = useState(''); const [next, setNext] = useState(''); const [confirm, setConfirm] = useState(''); const [error, setError] = useState(''); return <Modal title="Change password" onClose={onClose}><form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); if (current !== profile.password) return setError('Current password does not match.'); if (next.length < 6) return setError('Use at least 6 characters for your new password.'); if (next !== confirm) return setError('New passwords do not match.'); onSave(next); }}><div className="field"><label>Current password</label><input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} data-testid="input-current-password" /></div><div className="field"><label>New password</label><input type="password" value={next} onChange={(e) => setNext(e.target.value)} data-testid="input-new-password" /></div><div className="field"><label>Confirm new password</label><input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} data-testid="input-confirm-password" /></div>{error && <div className="field-error">{error}</div>}<div className="form-actions"><button type="button" className="btn btn-ghost" onClick={onClose} data-testid="button-cancel-password">Cancel</button><button className="btn btn-primary" type="submit" data-testid="button-save-password">Update password</button></div></form></Modal>; }
 

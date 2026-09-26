@@ -76,6 +76,7 @@
     @apply font-sans antialiased bg-background text-foreground;
     margin: 0;
     min-width: 320px;
+    overflow-x: hidden;
   }
   button, input, select { font: inherit; }
   button { cursor: pointer; }
@@ -95,6 +96,8 @@
 .sidebar-footer { margin-top: auto; padding: 15px 10px 3px; border-top: 1px solid #e5eee8; color: #819289; font-size: 11px; line-height: 1.5; }
 .main-area { min-height: 100dvh; margin-left: 242px; }
 .topbar { height: 82px; display: flex; align-items: center; justify-content: space-between; padding: 0 42px; background: rgba(245,248,245,.9); border-bottom: 1px solid #e5eee8; position: sticky; top: 0; z-index: 10; backdrop-filter: blur(16px); }
+.topbar-leading { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.topbar-back { flex: 0 0 auto; }
 .topbar-title { font-family: 'Manrope', sans-serif; font-size: 22px; font-weight: 800; letter-spacing: -.04em; }
 .topbar-date { color: #86968c; font-size: 13px; margin-top: 2px; }
 .topbar-actions { display: flex; align-items: center; gap: 12px; }
@@ -216,6 +219,12 @@ button.metric-card { width: 100%; font: inherit; color: inherit; cursor: pointer
 .success-notice { color: #276846; background: #e6f5eb; }
 .danger-notice { color: #a4433d; background: #ffefec; }
 .sale-layout { display: grid; grid-template-columns: 1.08fr .92fr; gap: 18px; align-items: start; }
+.sale-page { width: 100%; }
+.sale-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 5px; margin-bottom: 16px; border: 1px solid #dfebe3; border-radius: 14px; background: #edf5ef; }
+.sale-tab { min-height: 42px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 0; border-radius: 10px; background: transparent; color: #6f8177; font-size: 13px; font-weight: 800; }
+.sale-tab.active { color: #196a46; background: #fff; box-shadow: 0 3px 9px rgba(30,82,58,.09); }
+.sale-tab-count { min-width: 20px; padding: 2px 6px; border-radius: 999px; color: #196a46; background: #e2f2e8; font-size: 11px; }
+.sale-cart-panel { max-width: 680px; margin: 0 auto; }
 .sale-products { display: grid; grid-template-columns: repeat(2, 1fr); gap: 11px; }
 .sale-product { padding: 15px; border-radius: 15px; border: 1px solid #e2ece5; background: #fff; text-align: left; }
 .sale-product:disabled { opacity: .52; cursor: not-allowed; }
@@ -287,7 +296,8 @@ button.metric-card { width: 100%; font: inherit; color: inherit; cursor: pointer
   .main-area { margin-left: 0; }
   .topbar { height: 69px; padding: 0 17px; }
   .topbar-title { font-size: 19px; }
-  .topbar > div:first-child { display: flex; flex-direction: column-reverse; align-items: flex-start; gap: 2px; }
+  .topbar-leading { gap: 8px; }
+  .topbar-leading > div { display: flex; flex-direction: column-reverse; align-items: flex-start; gap: 2px; }
   .topbar-date { display: block; font-size: 11px; margin-top: 0; }
   .user-chip span, .sync-pill { display: none; }
   .content { padding: 24px 17px 100px; }
