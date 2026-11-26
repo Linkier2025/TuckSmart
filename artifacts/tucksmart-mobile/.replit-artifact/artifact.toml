@@ -1,0 +1,24 @@
+kind = "mobile"
+previewPath = "/tucksmart-mobile/"
+title = "TuckSmart Mobile"
+description = "An installable TuckSmart POS app for shop owners to manage products, sales, customer balances, and cash movements on iOS and Android, including offline work and automatic syncing with the existing web app."
+version = "1.0.0"
+id = "artifacts/tucksmart-mobile"
+router = "expo-domain"
+
+[[services]]
+name = "expo"
+ensurePreviewReachable = "/status"
+paths = [ "/tucksmart-mobile/" ]
+localPort = 23191
+
+[services.development]
+run = "pnpm --filter @workspace/tucksmart-mobile run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/tucksmart-mobile", "run", "build" ]
+run = [ "pnpm", "--filter", "@workspace/tucksmart-mobile", "run", "serve" ]
+
+[services.env]
+PORT = "23191"
+BASE_PATH = "/tucksmart-mobile/"

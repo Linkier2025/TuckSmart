@@ -10,6 +10,8 @@ servers:
 tags:
   - name: health
     description: Health operations
+  - name: shop
+    description: Account-scoped TuckSmart shop data
 paths:
   /healthz:
     get:
@@ -24,6 +26,43 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /shop/state:
+    get:
+      operationId: getShopState
+      tags: [shop]
+      summary: Get the signed-in shop's state
+      responses:
+        "200":
+          description: Current shop state and revision
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShopStateResponse"
+        "401":
+          description: Authentication required
+  /shop/sync:
+    post:
+      operationId: syncShopState
+      tags: [shop]
+      summary: Merge an offline shop snapshot
+      description: Idempotent, account-scoped three-way merge. Sales and payments are append-only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShopSyncRequest"
+      responses:
+        "200":
+          description: Merged state and any conflict notices
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShopStateResponse"
+        "400":
+          description: Invalid sync payload
+        "401":
+          description: Authentication required
 components:
   schemas:
     HealthStatus:
@@ -33,4 +72,204 @@ components:
           type: string
       required:
         - status
+    RecordId:
+      oneOf:
+        - type: integer
+        - type: string
+    ShopProfile:
+      type: object
+      properties:
+        fullName:
+          type: string
+        shopName:
+          type: string
+        phone:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+      required: [fullName, shopName, phone]
+    Product:
+      type: object
+      properties:
+        id:
+          $ref: "#/components/schemas/RecordId"
+        name:
+          type: string
+        category:
+          type: string
+        price:
+          type: number
+        cost:
+          type: number
+        stock:
+          type: number
+        updatedAt:
+          type: string
+          format: date-time
+      required: [id, name, category, price, cost, stock]
+    SaleItem:
+      type: object
+      properties:
+        productId:
+          $ref: "#/components/schemas/RecordId"
+        name:
+          type: string
+        quantity:
+          type: number
+      required: [productId, name, quantity]
+    Sale:
+      type: object
+      properties:
+        id:
+          $ref: "#/components/schemas/RecordId"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SaleItem"
+        amount:
+          type: number
+        paidAmount:
+          type: number
+        profit:
+          type: number
+        method:
+          type: string
+          enum: [Cash, Credit, Mobile Money]
+        date:
+          type: string
+          format: date-time
+      required: [id, items, amount, paidAmount, profit, method, date]
+    Payment:
+      type: object
+      properties:
+        id:
+          $ref: "#/components/schemas/RecordId"
+        amount:
+          type: number
+        date:
+          type: string
+          format: date-time
+      required: [amount, date]
+    Credit:
+      type: object
+      properties:
+        id:
+          $ref: "#/components/schemas/RecordId"
+        customer:
+          type: string
+        phone:
+          type: string
+        original:
+          type: number
+        paid:
+          type: number
+        items:
+          type: string
+        date:
+          type: string
+          format: date-time
+        payments:
+          type: array
+          items:
+            $ref: "#/components/schemas/Payment"
+        updatedAt:
+          type: string
+          format: date-time
+      required: [id, customer, phone, original, paid, items, date, payments]
+    ChangeOwed:
+      type: object
+      properties:
+        id:
+          $ref: "#/components/schemas/RecordId"
+        customer:
+          type: string
+        phone:
+          type: string
+        original:
+          type: number
+        paid:
+          type: number
+        date:
+          type: string
+          format: date-time
+        payments:
+          type: array
+          items:
+            $ref: "#/components/schemas/Payment"
+        updatedAt:
+          type: string
+          format: date-time
+      required: [id, customer, phone, original, paid, date, payments]
+    CashTransaction:
+      type: object
+      properties:
+        id:
+          $ref: "#/components/schemas/RecordId"
+        type:
+          type: string
+          enum: [in, out]
+        amount:
+          type: number
+        reason:
+          type: string
+        date:
+          type: string
+          format: date-time
+      required: [id, type, amount, reason, date]
+    ShopState:
+      type: object
+      properties:
+        profile:
+          $ref: "#/components/schemas/ShopProfile"
+        products:
+          type: array
+          items:
+            $ref: "#/components/schemas/Product"
+        sales:
+          type: array
+          items:
+            $ref: "#/components/schemas/Sale"
+        credits:
+          type: array
+          items:
+            $ref: "#/components/schemas/Credit"
+        changeOwed:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChangeOwed"
+        cashTx:
+          type: array
+          items:
+            $ref: "#/components/schemas/CashTransaction"
+      required: [profile, products, sales, credits, changeOwed, cashTx]
+    ShopStateResponse:
+      type: object
+      properties:
+        revision:
+          type: integer
+        state:
+          $ref: "#/components/schemas/ShopState"
+        conflicts:
+          type: array
+          items:
+            type: string
+      required: [revision, state, conflicts]
+    ShopSyncRequest:
+      type: object
+      properties:
+        operationId:
+          type: string
+          minLength: 8
+        baseRevision:
+          type: integer
+          minimum: 0
+        baseState:
+          $ref: "#/components/schemas/ShopState"
+        state:
+          $ref: "#/components/schemas/ShopState"
+        importIfEmpty:
+          type: boolean
+          default: false
+      required: [operationId, baseRevision, baseState, state, importIfEmpty]
 
