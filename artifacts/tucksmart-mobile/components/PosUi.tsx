@@ -11,6 +11,7 @@ import {
   TextInput,
   View,
   type ScrollViewProps,
+  type StyleProp,
   type TextInputProps,
   type ViewStyle,
 } from 'react-native';
@@ -80,7 +81,7 @@ export function ScreenTitle({
   );
 }
 
-export function Card({ children, style }: PropsWithChildren<{ style?: ViewStyle }>) {
+export function Card({ children, style }: PropsWithChildren<{ style?: StyleProp<ViewStyle> }>) {
   const colors = useColors();
   return (
     <View

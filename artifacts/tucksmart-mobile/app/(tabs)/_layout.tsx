@@ -2,10 +2,11 @@ import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { BlurView } from 'expo-blur';
 import { isLiquidGlassAvailable } from 'expo-glass-effect';
-import { NativeTabs, Tabs } from 'expo-router';
+import { Tabs } from 'expo-router';
+import { NativeTabs } from 'expo-router/native-tabs';
 import { SymbolView } from 'expo-symbols';
 import React from 'react';
-import { Platform, StyleSheet, useColorScheme, View } from 'react-native';
+import { Platform, StyleSheet, useColorScheme, View, type ColorValue } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 function LiquidTabs() {
@@ -42,7 +43,7 @@ function ClassicTabs() {
   const isIOS = Platform.OS === 'ios';
   const isWeb = Platform.OS === 'web';
   const icon = (name: React.ComponentProps<typeof Feather>['name']) =>
-    ({ color, focused }: { color: string; focused: boolean }) =>
+    ({ color, focused }: { color: ColorValue; focused: boolean }) =>
       isIOS ? (
         <SymbolView name={name === 'home' ? 'house' : name === 'shopping-cart' ? 'cart' : name === 'box' ? 'shippingbox' : name === 'bar-chart-2' ? 'chart.bar' : 'person.crop.circle'} tintColor={color} size={23} />
       ) : (

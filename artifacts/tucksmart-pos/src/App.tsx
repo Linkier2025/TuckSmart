@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import {
   ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpFromLine, BarChart3, BookOpen,
   Box, Check, CheckCircle2, ChevronDown, ChevronRight, CircleDollarSign, Clock3, CreditCard,
@@ -6,19 +6,24 @@ import {
   Pencil, Plus, ReceiptText, RotateCcw, Search, Settings2, ShoppingCart, Trash2, TrendingUp,
   UserRound, Users, WalletCards, X, Zap,
 } from 'lucide-react';
-import { useLocation, Link } from 'wouter';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { Redirect, Route, Router as WouterRouter, Switch, useLocation, Link } from 'wouter';
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+import { ClerkProvider, Show, SignIn, SignUp, useClerk, useUser } from '@clerk/react';
+import { publishableKeyFromHost } from '@clerk/react/internal';
+import { shadcn } from '@clerk/themes';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { EMPTY_POS_STATE, makeRecordId, type PosState, type PosRecordId, type PosProduct, type PosSale, type PosCredit, type PosChangeOwed, type PosCashTransaction, type PosShopProfile } from '@workspace/api-zod';
+import { useShopSync } from '@/pos-sync';
 import tucksmartIcon from '@assets/image_1790397123526.png';
 
-type Product = { id: number; name: string; category: string; price: number; cost: number; stock: number };
-type Sale = { id: number; items: { productId: number; name: string; quantity: number }[]; amount: number; paidAmount: number; profit: number; method: string; date: string };
-type Credit = { id: number; customer: string; phone: string; original: number; paid: number; items: string; date: string; payments: { amount: number; date: string }[] };
-type ChangeOwed = { id: number; customer: string; phone: string; original: number; paid: number; date: string; payments: { amount: number; date: string }[] };
-type CashTx = { id: number; type: 'in' | 'out'; amount: number; reason: string; date: string };
-type Profile = { fullName: string; shopName: string; phone: string; password: string };
+type Product = PosProduct;
+type Sale = PosSale;
+type Credit = PosCredit;
+type ChangeOwed = PosChangeOwed;
+type CashTx = PosCashTransaction;
+type Profile = PosShopProfile;
 type CartItem = Product & { quantity: number };
 
 const queryClient = new QueryClient();
@@ -26,8 +31,18 @@ const today = () => new Date().toISOString();
 const dayKey = (value: string | Date) => new Date(value).toISOString().slice(0, 10);
 const money = (value: number) => `$${value.toFixed(2)}`;
 const initials = (name: string) => name.split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase() || 'TS';
+const clerkPubKey = publishableKeyFromHost(
+  window.location.hostname,
+  import.meta.env.VITE_CLERK_PUBLISHABLE_KEY,
+);
+const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
+const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
 
-const defaultProfile: Profile = { fullName: 'Amai Tendai', shopName: 'Mbare Corner Tuckshop', phone: '077 614 3208', password: 'tucksmart' };
+function stripBase(path: string): string {
+  return basePath && path.startsWith(basePath)
+    ? path.slice(basePath.length) || '/'
+    : path;
+}
 
 function useStoredState<T>(key: string, initial: T | (() => T)) {
   const [value, setValue] = useState<T>(() => {
@@ -41,21 +56,198 @@ function useStoredState<T>(key: string, initial: T | (() => T)) {
   return [value, setValue] as const;
 }
 
+function usePosField<K extends keyof PosState>(
+  setState: Dispatch<SetStateAction<PosState>>,
+  key: K,
+) {
+  return useCallback((next: SetStateAction<PosState[K]>) => {
+    setState((current) => ({
+      ...current,
+      [key]: typeof next === 'function'
+        ? (next as (value: PosState[K]) => PosState[K])(current[key])
+        : next,
+    }));
+  }, [key, setState]);
+}
+
 function App() {
-  return <QueryClientProvider client={queryClient}><TooltipProvider><ErrorBoundary><AppContent /></ErrorBoundary><Toaster /></TooltipProvider></QueryClientProvider>;
+  if (!clerkPubKey) throw new Error('Missing VITE_CLERK_PUBLISHABLE_KEY for account sign-in.');
+  return (
+    <TooltipProvider>
+      <ErrorBoundary>
+        <WouterRouter base={basePath}>
+          <ClerkRouter />
+        </WouterRouter>
+      </ErrorBoundary>
+      <Toaster />
+    </TooltipProvider>
+  );
+}
+
+function ClerkRouter() {
+  const [, setLocation] = useLocation();
+  return (
+    <ClerkProvider
+      publishableKey={clerkPubKey}
+      proxyUrl={clerkProxyUrl}
+      appearance={clerkAppearance}
+      signInUrl={`${basePath}/sign-in`}
+      signUpUrl={`${basePath}/sign-up`}
+      localization={{
+        signIn: { start: { title: 'Welcome back', subtitle: 'Sign in to manage your shop.' } },
+        signUp: { start: { title: 'Set up your shop', subtitle: 'Create an account to keep your records in sync.' } },
+      }}
+      routerPush={(to) => setLocation(stripBase(to))}
+      routerReplace={(to) => setLocation(stripBase(to), { replace: true })}
+    >
+      <QueryClientProvider client={queryClient}>
+        <ClerkQueryClientCacheInvalidator />
+        <Switch>
+          <Route path="/" component={HomeRedirect} />
+          <Route path="/sign-in/*?" component={SignInPage} />
+          <Route path="/sign-up/*?" component={SignUpPage} />
+          <Route component={ProtectedApp} />
+        </Switch>
+      </QueryClientProvider>
+    </ClerkProvider>
+  );
+}
+
+const clerkAppearance = {
+  theme: shadcn,
+  cssLayerName: 'clerk',
+  options: {
+    logoPlacement: 'inside' as const,
+    logoLinkUrl: basePath || '/',
+    logoImageUrl: `${window.location.origin}${basePath}/logo.svg`,
+  },
+  variables: {
+    colorPrimary: '#1e7150',
+    colorForeground: '#182a20',
+    colorMutedForeground: '#657a70',
+    colorDanger: '#da4038',
+    colorBackground: '#ffffff',
+    colorInput: '#ffffff',
+    colorInputForeground: '#182a20',
+    colorNeutral: '#182a20',
+    fontFamily: "'DM Sans', sans-serif",
+    borderRadius: '0.85rem',
+  },
+  elements: {
+    rootBox: 'w-full flex justify-center',
+    cardBox: 'bg-white rounded-2xl w-[440px] max-w-full overflow-hidden border border-[#d6e2da] shadow-lg',
+    card: '!shadow-none !border-0 !bg-transparent !rounded-none',
+    footer: '!shadow-none !border-0 !bg-transparent !rounded-none',
+    headerTitle: 'text-[#182a20] font-bold',
+    headerSubtitle: 'text-[#657a70]',
+    socialButtonsBlockButtonText: 'text-[#182a20]',
+    formFieldLabel: 'text-[#182a20]',
+    footerActionLink: 'text-[#1e7150] font-semibold',
+    footerActionText: 'text-[#657a70]',
+    dividerText: 'text-[#657a70]',
+    identityPreviewEditButton: 'text-[#1e7150]',
+    formFieldSuccessText: 'text-[#1e7150]',
+    alertText: 'text-[#da4038]',
+    logoBox: 'h-10',
+    logoImage: 'h-10 w-auto',
+    socialButtonsBlockButton: 'border-[#d6e2da] bg-white',
+    formButtonPrimary: 'bg-[#1e7150] hover:bg-[#185d42] text-white',
+    formFieldInput: 'border-[#d6e2da] bg-white text-[#182a20]',
+    footerAction: 'text-[#657a70]',
+    dividerLine: 'bg-[#d6e2da]',
+    alert: 'border-[#da4038]',
+    otpCodeFieldInput: 'border-[#d6e2da] bg-white text-[#182a20]',
+    formFieldRow: 'text-[#182a20]',
+    main: 'text-[#182a20]',
+  },
+};
+
+function SignInPage() {
+  return (
+    <main className="clerk-auth-page">
+      <SignIn routing="path" path={`${basePath}/sign-in`} signUpUrl={`${basePath}/sign-up`} />
+    </main>
+  );
+}
+
+function SignUpPage() {
+  return (
+    <main className="clerk-auth-page">
+      <SignUp routing="path" path={`${basePath}/sign-up`} signInUrl={`${basePath}/sign-in`} />
+    </main>
+  );
+}
+
+function HomeRedirect() {
+  return (
+    <>
+      <Show when="signed-in"><Redirect to="/pos" /></Show>
+      <Show when="signed-out"><WelcomePage /></Show>
+    </>
+  );
+}
+
+function WelcomePage() {
+  const [, setLocation] = useLocation();
+  return (
+    <main className="simple-auth-screen">
+      <section className="simple-auth-card">
+        <img className="simple-auth-logo" src={tucksmartIcon} alt="TuckSmart" />
+        <div className="simple-auth-brand">TuckSmart</div>
+        <h1>Your shop, in sync.</h1>
+        <p className="simple-auth-intro">Record sales, track stock and keep your shop running — even when the connection drops.</p>
+        <div className="welcome-points">
+          <span><CheckCircle2 size={16} /> Work offline. Sync when you’re back online.</span>
+          <span><CheckCircle2 size={16} /> Pick up your shop records on another device.</span>
+        </div>
+        <button className="btn btn-primary btn-full simple-auth-submit" onClick={() => setLocation('/sign-up')} data-testid="button-welcome-signup">
+          Create an account <ArrowRight size={16} />
+        </button>
+        <button className="btn btn-ghost btn-full" onClick={() => setLocation('/sign-in')} data-testid="button-welcome-signin">
+          I already have an account
+        </button>
+      </section>
+    </main>
+  );
+}
+
+function ProtectedApp() {
+  return (
+    <>
+      <Show when="signed-in"><AppContent /></Show>
+      <Show when="signed-out"><Redirect to="/" /></Show>
+    </>
+  );
+}
+
+function ClerkQueryClientCacheInvalidator() {
+  const { addListener } = useClerk();
+  const client = useQueryClient();
+  const previousUser = useRef<string | null | undefined>(undefined);
+  useEffect(() => addListener(({ user }) => {
+    const userId = user?.id ?? null;
+    if (previousUser.current !== undefined && previousUser.current !== userId) client.clear();
+    previousUser.current = userId;
+  }), [addListener, client]);
+  return null;
 }
 
 function AppContent() {
   const [location, setLocation] = useLocation();
-  const [isAuthed, setAuthed] = useState(() => localStorage.getItem('ts_session') !== 'logged_out');
-  const [profile, setProfile] = useStoredState<Profile>('ts_profile', defaultProfile);
-  const [products, setProducts] = useStoredState<Product[]>('ts_products_v2', []);
-  const [sales, setSales] = useStoredState<Sale[]>('ts_sales_v2', []);
-  const [credits, setCredits] = useStoredState<Credit[]>('ts_credits_v2', []);
-  const [changeOwed, setChangeOwed] = useStoredState<ChangeOwed[]>('ts_change_v2', []);
-  const [cashTx, setCashTx] = useStoredState<CashTx[]>('ts_cash_v2', []);
+  const { user } = useUser();
+  const { signOut } = useClerk();
+  const ownerId = user?.id ?? '';
+  const [state, setState] = useStoredState<PosState>(`ts_data_${ownerId}`, EMPTY_POS_STATE);
+  const { status: syncStatus, error: syncError, conflicts, retry, pendingCount } = useShopSync(ownerId, state, setState);
+  const setProfile = usePosField(setState, 'profile');
+  const setProducts = usePosField(setState, 'products');
+  const setSales = usePosField(setState, 'sales');
+  const setCredits = usePosField(setState, 'credits');
+  const setChangeOwed = usePosField(setState, 'changeOwed');
+  const setCashTx = usePosField(setState, 'cashTx');
+  const { profile, products, sales, credits, changeOwed, cashTx } = state;
   const [toast, setToast] = useState('');
-  const [modal, setModal] = useState<'product' | 'money-in' | 'money-out' | 'credit' | 'change' | 'profile' | 'password' | null>(null);
+  const [modal, setModal] = useState<'product' | 'money-in' | 'money-out' | 'credit' | 'change' | 'profile' | null>(null);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [selectedRecord, setSelectedRecord] = useState<Credit | ChangeOwed | null>(null);
 
@@ -67,14 +259,19 @@ function AppContent() {
   const outstandingCredit = credits.reduce((sum, credit) => sum + credit.original - credit.paid, 0);
   const outstandingChange = changeOwed.reduce((sum, record) => sum + record.original - record.paid, 0);
 
-  useEffect(() => { if (isAuthed) localStorage.setItem('ts_session', 'active'); }, [isAuthed]);
-  if (!isAuthed) return <SimpleAuthScreen profile={profile} setProfile={setProfile} onLogin={() => { setAuthed(true); localStorage.setItem('ts_session', 'active'); }} notify={notify} />;
-
+  if (!user) return null;
   const path = location === '/' ? '/' : location.replace(/\/$/, '');
-  const page = path === '/' ? 'home' : path.slice(1);
-  const title = page === 'home' ? profile.shopName : page === 'sale' ? 'New sale' : page === 'stock' ? 'Products' : page === 'sales' ? 'Sales history' : page === 'money' ? 'Money' : page === 'credit' ? 'Credit' : page === 'change' ? 'Change owed' : page === 'reports' ? 'Reports' : page === 'profile' ? 'Profile' : 'TuckSmart';
-
-  const handleLogout = () => { setAuthed(false); localStorage.setItem('ts_session', 'logged_out'); setLocation('/'); };
+  const page = path === '/' || path === '/pos' ? 'home' : path.slice(1);
+  const title = page === 'home' ? profile.shopName || 'Your shop' : page === 'sale' ? 'New sale' : page === 'stock' ? 'Products' : page === 'sales' ? 'Sales history' : page === 'money' ? 'Money' : page === 'credit' ? 'Credit' : page === 'change' ? 'Change owed' : page === 'reports' ? 'Reports' : page === 'profile' ? 'Profile' : 'TuckSmart';
+  const syncCopy: Record<typeof syncStatus, string> = {
+    loading: 'Checking account',
+    saved: 'Synced',
+    offline: 'Offline · saved here',
+    pending: `${pendingCount} change${pendingCount === 1 ? '' : 's'} waiting`,
+    syncing: 'Syncing…',
+    failed: 'Sync needs retry',
+  };
+  const handleLogout = () => { void signOut({ redirectUrl: basePath || '/' }); };
   const goBack = () => { if (window.history.length > 1) window.history.back(); else go('/'); };
   return (
     <div className="app-shell">
@@ -82,7 +279,7 @@ function AppContent() {
       <main className="main-area">
         <header className="topbar">
           <div className="topbar-leading">{page !== 'home' && <button className="icon-btn topbar-back" onClick={goBack} aria-label="Go back" data-testid="button-topbar-back"><ArrowLeft size={18} /></button>}<div><div className="topbar-title">{title}</div><div className="topbar-date">{new Intl.DateTimeFormat('en', { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date())}</div></div></div>
-          <div className="topbar-actions"><div className="sync-pill"><span className="sync-dot" /> Saved offline</div><div className="user-chip"><span>{profile.fullName}</span><div className="avatar">{initials(profile.fullName)}</div></div></div>
+          <div className="topbar-actions"><button className={`sync-pill sync-${syncStatus}`} onClick={retry} title={syncError || (conflicts.length ? `Review ${conflicts.length} synced conflict${conflicts.length === 1 ? '' : 's'}` : 'Tap to retry sync')} aria-label={`${syncCopy[syncStatus]}${syncError ? `: ${syncError}` : ''}`}><span className="sync-dot" /> {syncCopy[syncStatus]}</button><div className="user-chip"><span>{profile.fullName || user.fullName || user.primaryEmailAddress?.emailAddress}</span><div className="avatar">{initials(profile.fullName || user.fullName || 'TuckSmart')}</div></div></div>
         </header>
         <div className="content"><div className="content-inner fade-up">
           {page === 'home' && <CleanHomePage dailySales={dailySales} dailyProfit={dailyProfit} cashBalance={cashBalance} outstandingCredit={outstandingCredit} outstandingChange={outstandingChange} sales={sales} go={go} />}
@@ -93,18 +290,17 @@ function AppContent() {
           {page === 'credit' && <CreditPage credits={credits} onSettle={(record) => { setSelectedRecord(record); setModal('credit'); }} />}
           {page === 'change' && <ChangePage records={changeOwed} onSettle={(record) => { setSelectedRecord(record); setModal('change'); }} />}
           {page === 'reports' && <ReportsPage sales={sales} credits={credits} />}
-          {page === 'profile' && <ProfilePage profile={profile} openProfile={() => setModal('profile')} openPassword={() => setModal('password')} onLogout={handleLogout} />}
+          {page === 'profile' && <ProfilePage profile={profile} email={user.primaryEmailAddress?.emailAddress || ''} syncCopy={syncCopy[syncStatus]} openProfile={() => setModal('profile')} onLogout={handleLogout} />}
           {!['home', 'sale', 'stock', 'sales', 'money', 'credit', 'change', 'reports', 'profile'].includes(page) && <EmptyPage title="Page not found" detail="That TuckSmart page is not available." goHome={() => go('/')} />}
         </div></div>
       </main>
       <BottomNav page={page} />
-      {modal === 'product' && <ProductModal product={editingProduct} onClose={() => setModal(null)} onSave={(draft) => { setProducts((items) => editingProduct ? items.map((item) => item.id === editingProduct.id ? { ...draft, id: item.id } : item) : [...items, { ...draft, id: Date.now() }]); setModal(null); notify(editingProduct ? 'Product updated' : 'Product added to stock'); }} />}
-      {modal === 'money-in' && <MoneyModal type="in" onClose={() => setModal(null)} onSave={(tx) => { setCashTx((items) => [...items, { ...tx, id: Date.now() }]); setModal(null); notify('Money in recorded'); }} />}
-      {modal === 'money-out' && <MoneyModal type="out" balance={cashBalance} onClose={() => setModal(null)} onSave={(tx) => { setCashTx((items) => [...items, { ...tx, id: Date.now() }]); setModal(null); notify('Money out recorded'); }} />}
-      {modal === 'credit' && selectedRecord && <SettlementModal type="credit" record={selectedRecord as Credit} onClose={() => { setModal(null); setSelectedRecord(null); }} onSave={(amount) => { const record = selectedRecord as Credit; setCredits((items) => items.map((item) => item.id === record.id ? { ...item, paid: Math.min(item.original, item.paid + amount), payments: [...item.payments, { amount, date: today() }] } : item)); setCashTx((items) => [...items, { id: Date.now(), type: 'in', amount, reason: `Credit collected · ${record.customer}`, date: today() }]); setModal(null); setSelectedRecord(null); notify('Credit payment saved'); }} />}
-      {modal === 'change' && selectedRecord && <SettlementModal type="change" record={selectedRecord as ChangeOwed} onClose={() => { setModal(null); setSelectedRecord(null); }} onSave={(amount) => { const record = selectedRecord as ChangeOwed; setChangeOwed((items) => items.map((item) => item.id === record.id ? { ...item, paid: Math.min(item.original, item.paid + amount), payments: [...item.payments, { amount, date: today() }] } : item)); setCashTx((items) => [...items, { id: Date.now(), type: 'out', amount, reason: `Change repaid · ${record.customer}`, date: today() }]); setModal(null); setSelectedRecord(null); notify('Change repayment saved'); }} />}
-      {modal === 'profile' && <ProfileModal profile={profile} onClose={() => setModal(null)} onSave={(next) => { setProfile(next); setModal(null); notify('Profile saved'); }} />}
-      {modal === 'password' && <PasswordModal profile={profile} onClose={() => setModal(null)} onSave={(password) => { setProfile((current) => ({ ...current, password })); setModal(null); notify('Password changed'); }} />}
+      {modal === 'product' && <ProductModal product={editingProduct} onClose={() => setModal(null)} onSave={(draft) => { const updatedAt = today(); setProducts((items) => editingProduct ? items.map((item) => item.id === editingProduct.id ? { ...draft, id: item.id, updatedAt } : item) : [...items, { ...draft, id: makeRecordId(), updatedAt }]); setModal(null); notify(editingProduct ? 'Product updated' : 'Product added to stock'); }} />}
+      {modal === 'money-in' && <MoneyModal type="in" onClose={() => setModal(null)} onSave={(tx) => { setCashTx((items) => [...items, { ...tx, id: makeRecordId() }]); setModal(null); notify('Money in recorded'); }} />}
+      {modal === 'money-out' && <MoneyModal type="out" balance={cashBalance} onClose={() => setModal(null)} onSave={(tx) => { setCashTx((items) => [...items, { ...tx, id: makeRecordId() }]); setModal(null); notify('Money out recorded'); }} />}
+      {modal === 'credit' && selectedRecord && <SettlementModal type="credit" record={selectedRecord as Credit} onClose={() => { setModal(null); setSelectedRecord(null); }} onSave={(amount) => { const record = selectedRecord as Credit; const payment = { id: makeRecordId(), amount, date: today() }; setCredits((items) => items.map((item) => item.id === record.id ? { ...item, paid: Math.min(item.original, item.paid + amount), payments: [...item.payments, payment], updatedAt: today() } : item)); setCashTx((items) => [...items, { id: makeRecordId(), type: 'in', amount, reason: `Credit collected · ${record.customer}`, date: today() }]); setModal(null); setSelectedRecord(null); notify('Credit payment saved'); }} />}
+      {modal === 'change' && selectedRecord && <SettlementModal type="change" record={selectedRecord as ChangeOwed} onClose={() => { setModal(null); setSelectedRecord(null); }} onSave={(amount) => { const record = selectedRecord as ChangeOwed; const payment = { id: makeRecordId(), amount, date: today() }; setChangeOwed((items) => items.map((item) => item.id === record.id ? { ...item, paid: Math.min(item.original, item.paid + amount), payments: [...item.payments, payment], updatedAt: today() } : item)); setCashTx((items) => [...items, { id: makeRecordId(), type: 'out', amount, reason: `Change repaid · ${record.customer}`, date: today() }]); setModal(null); setSelectedRecord(null); notify('Change repayment saved'); }} />}
+      {modal === 'profile' && <ProfileModal profile={profile} onClose={() => setModal(null)} onSave={(next) => { setProfile({ ...next, updatedAt: today() }); setModal(null); notify('Profile saved'); }} />}
       {toast && <div className="toast-message" role="status">{toast}</div>}
     </div>
   );
@@ -140,7 +336,7 @@ function SalePageMobile({ products, setProducts, setSales, credits, setCredits, 
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('All');
   const [cart, setCart] = useState<CartItem[]>([]);
-  const [method, setMethod] = useState('Cash');
+  const [method, setMethod] = useState<Sale['method']>('Cash');
   const [received, setReceived] = useState('');
   const [customer, setCustomer] = useState('');
   const [phone, setPhone] = useState('');
@@ -160,7 +356,7 @@ function SalePageMobile({ products, setProducts, setSales, credits, setCredits, 
     });
     notify(`${product.name} added`);
   };
-  const adjust = (id: number, delta: number) => setCart((items) => items.flatMap((item) => item.id === id ? (item.quantity + delta <= 0 ? [] : [{ ...item, quantity: Math.min(item.quantity + delta, item.stock) }]) : [item]));
+  const adjust = (id: PosRecordId, delta: number) => setCart((items) => items.flatMap((item) => item.id === id ? (item.quantity + delta <= 0 ? [] : [{ ...item, quantity: Math.min(item.quantity + delta, item.stock) }]) : [item]));
   const complete = () => {
     if (!cart.length) return notify('Add at least one product to the cart');
     if (method === 'Cash' && receivedValue < total && !shortfallCredit) return notify('Payment is short. Choose credit for the balance or enter more.');
@@ -188,7 +384,7 @@ function SalePageMobile({ products, setProducts, setSales, credits, setCredits, 
       <div className="section-head mt-0"><div><div className="section-title">Cart <span className="muted">({cartCount})</span></div><div className="muted text-[11px] mt-1">Review the sale before saving it</div></div><ShoppingCart size={19} color="#1b8154" /></div>
       {cart.length ? <div className="cart-items">{cart.map((item) => <div className="cart-line" key={item.id}><div className="row-main"><div className="row-title">{item.name}</div><div className="row-meta">{money(item.price)} each</div></div><div className="qty-controls"><button onClick={() => adjust(item.id, -1)} data-testid={`button-minus-cart-${item.id}`}><Minus size={13} /></button><span>{item.quantity}</span><button onClick={() => adjust(item.id, 1)} data-testid={`button-plus-cart-${item.id}`}><Plus size={13} /></button></div><strong className="text-[13px] text-[#176744]">{money(item.price * item.quantity)}</strong><button className="icon-btn !w-7 !h-7 !border-0 !bg-transparent !text-[#bd625b]" onClick={() => setCart((items) => items.filter((entry) => entry.id !== item.id))} data-testid={`button-remove-cart-${item.id}`}><Trash2 size={14} /></button></div>)}</div> : <div className="empty-state !py-8"><div className="empty-icon"><ShoppingCart size={21} /></div><h3>Your cart is empty</h3><p>Switch to Products to add items.</p><button className="btn btn-light" onClick={() => setTab('products')} data-testid="button-browse-products"><Package size={15} /> Browse products</button></div>}
       <div className="cart-total"><span>Subtotal</span><strong>{money(total)}</strong></div>
-      {cart.length > 0 && <div className="grid gap-4"><div><label className="field"><span>Payment method</span></label><div className="payment-methods mt-2">{['Cash', 'Credit', 'Mobile Money'].map((item) => <button key={item} className={`payment-method ${method === item ? 'active' : ''}`} onClick={() => { setMethod(item); setShortfallCredit(false); if (item === 'Mobile Money') setReceived(total.toFixed(2)); }} data-testid={`button-payment-${item.toLowerCase().replace(' ', '-')}`}>{item}</button>)}</div></div>
+      {cart.length > 0 && <div className="grid gap-4"><div><label className="field"><span>Payment method</span></label><div className="payment-methods mt-2">{['Cash', 'Credit', 'Mobile Money'].map((item) => <button key={item} className={`payment-method ${method === item ? 'active' : ''}`} onClick={() => { setMethod(item as Sale['method']); setShortfallCredit(false); if (item === 'Mobile Money') setReceived(total.toFixed(2)); }} data-testid={`button-payment-${item.toLowerCase().replace(' ', '-')}`}>{item}</button>)}</div></div>
         {method !== 'Credit' && <div><label className="field"><span>Amount received</span></label><div className="amount-shortcuts mt-2"><button onClick={() => setReceived(total.toFixed(2))} data-testid="button-exact-amount">Exact {money(total)}</button>{[1, 2, 5, 10, 20].map((amount) => <button key={amount} onClick={() => setReceived((Number(received) + amount).toFixed(2))} data-testid={`button-received-${amount}`}>+${amount}</button>)}</div><input className="field-input mt-2 w-full min-h-[44px] rounded-[12px] border border-[#dce9e0] px-3 outline-none" value={received} onChange={(event) => setReceived(event.target.value)} type="number" min="0" step=".01" placeholder="Or enter amount" data-testid="input-amount-received" />{shortfall > 0 && <div className="notice danger-notice mt-2"><CircleDollarSign size={15} /><span>Short by {money(shortfall)}. <button className="underline font-bold" onClick={() => setShortfallCredit(true)} data-testid="button-convert-credit">Record balance as credit</button></span></div>}{change > 0 && <div className="notice success-notice mt-2"><CheckCircle2 size={15} /><span>Change due: <strong>{money(change)}</strong>{method === 'Cash' && <label className="ml-2"><input type="checkbox" checked={cannotChange} onChange={(event) => setCannotChange(event.target.checked)} data-testid="checkbox-change-owed" /> record as owed</label>}</span></div>}</div>}
         {(method === 'Credit' || shortfallCredit || cannotChange) && <div className="form-grid"><div className="field"><label>Customer name</label><input value={customer} onChange={(event) => setCustomer(event.target.value)} placeholder="e.g. Tariro Moyo" data-testid="input-sale-customer" /></div><div className="field"><label>Phone (optional)</label><input value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="07..." data-testid="input-sale-phone" /></div></div>}
         <button className="btn btn-primary btn-full min-h-[48px]" onClick={complete} data-testid="button-complete-sale"><CheckCircle2 size={17} /> Complete sale · {money(total)}</button>
@@ -201,7 +397,7 @@ function NewSalePage({ products, setProducts, setSales, credits, setCredits, cha
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('All');
   const [cart, setCart] = useState<CartItem[]>([]);
-  const [method, setMethod] = useState('Cash');
+  const [method, setMethod] = useState<Sale['method']>('Cash');
   const [received, setReceived] = useState('');
   const [customer, setCustomer] = useState('');
   const [phone, setPhone] = useState('');
@@ -214,7 +410,7 @@ function NewSalePage({ products, setProducts, setSales, credits, setCredits, cha
   const change = Math.max(0, receivedValue - total);
   const shortfall = Math.max(0, total - receivedValue);
   const add = (product: Product) => { if (product.stock < 1) return; setCart((items) => { const existing = items.find((item) => item.id === product.id); return existing ? items.map((item) => item.id === product.id ? { ...item, quantity: Math.min(item.quantity + 1, product.stock) } : item) : [...items, { ...product, quantity: 1 }]; }); };
-  const adjust = (id: number, delta: number) => setCart((items) => items.flatMap((item) => item.id === id ? (item.quantity + delta <= 0 ? [] : [{ ...item, quantity: Math.min(item.quantity + delta, item.stock) }]) : [item]));
+  const adjust = (id: PosRecordId, delta: number) => setCart((items) => items.flatMap((item) => item.id === id ? (item.quantity + delta <= 0 ? [] : [{ ...item, quantity: Math.min(item.quantity + delta, item.stock) }]) : [item]));
   const complete = () => {
     if (!cart.length) return notify('Add at least one product to the cart');
     if (method === 'Cash' && receivedValue < total && !shortfallCredit) return notify('Payment is short. Choose credit for the balance or enter more.');
@@ -228,20 +424,20 @@ function NewSalePage({ products, setProducts, setSales, credits, setCredits, cha
     notify('Sale completed and stock updated');
     go('/');
   };
-  return <><div className="flex items-center gap-3 mb-6"><button className="icon-btn" onClick={() => go('/')} data-testid="button-back-sale"><ArrowLeft size={18} /></button><div><div className="eyebrow">Counter mode</div><h1 className="page-heading !mb-0">New sale</h1></div></div><div className="sale-layout"><section><div className="toolbar"><div className="search-box"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search products" data-testid="input-sale-search" /></div><select className="filter-select" value={category} onChange={(event) => setCategory(event.target.value)} data-testid="select-sale-category">{categories.map((item) => <option key={item}>{item}</option>)}</select></div><div className="sale-products">{visible.map((product) => <button key={product.id} className="sale-product" disabled={product.stock < 1} onClick={() => { add(product); notify(`${product.name} added`); }} data-testid={`button-add-product-${product.id}`}><div className="flex justify-between gap-2"><span className="product-name">{product.name}</span><Plus size={16} color="#238057" /></div><div className="product-category">{product.category}</div><div className="product-price">{money(product.price)}</div><div className="stock-line"><span>{product.stock} in stock</span>{product.stock < 3 ? <span className="stock-low">Low</span> : <span className="stock-ok">Ready</span>}</div></button>)}</div>{!visible.length && <div className="card empty-state"><div className="empty-icon"><Search size={22} /></div><h3>No matching products</h3><p>Try a different search or add this product in Stock.</p></div>}</section><section className="card card-pad cart-card"><div className="section-head mt-0"><div><div className="section-title">Cart <span className="muted">({cart.reduce((sum, item) => sum + item.quantity, 0)})</span></div><div className="muted text-[11px] mt-1">Tap products to add them</div></div><ShoppingCart size={19} color="#1b8154" /></div>{cart.length ? <div className="cart-items">{cart.map((item) => <div className="cart-line" key={item.id}><div className="row-main"><div className="row-title">{item.name}</div><div className="row-meta">{money(item.price)} each</div></div><div className="qty-controls"><button onClick={() => adjust(item.id, -1)} data-testid={`button-minus-cart-${item.id}`}><Minus size={13} /></button><span>{item.quantity}</span><button onClick={() => adjust(item.id, 1)} data-testid={`button-plus-cart-${item.id}`}><Plus size={13} /></button></div><strong className="text-[13px] text-[#176744]">{money(item.price * item.quantity)}</strong><button className="icon-btn !w-7 !h-7 !border-0 !bg-transparent !text-[#bd625b]" onClick={() => setCart((items) => items.filter((entry) => entry.id !== item.id))} data-testid={`button-remove-cart-${item.id}`}><Trash2 size={14} /></button></div>)}</div> : <div className="empty-state !py-8"><div className="empty-icon"><ShoppingCart size={21} /></div><h3>Your cart is ready</h3><p>Choose a product to begin this sale.</p></div>}<div className="cart-total"><span>Subtotal</span><strong>{money(total)}</strong></div>{cart.length > 0 && <div className="grid gap-4"><div><label className="field"><span>Payment method</span></label><div className="payment-methods mt-2">{['Cash', 'Credit', 'Mobile Money'].map((item) => <button key={item} className={`payment-method ${method === item ? 'active' : ''}`} onClick={() => { setMethod(item); if (item === 'Mobile Money') setReceived(total.toFixed(2)); }} data-testid={`button-payment-${item.toLowerCase().replace(' ', '-')}`}>{item}</button>)}</div></div>{method !== 'Credit' && <div><label className="field"><span>Amount received</span></label><div className="amount-shortcuts mt-2"><button onClick={() => setReceived(total.toFixed(2))} data-testid="button-exact-amount">Exact {money(total)}</button>{[1, 2, 5, 10, 20].map((amount) => <button key={amount} onClick={() => setReceived((Number(received) + amount).toFixed(2))} data-testid={`button-received-${amount}`}>+${amount}</button>)}</div><input className="field-input mt-2 w-full min-h-[44px] rounded-[12px] border border-[#dce9e0] px-3 outline-none" value={received} onChange={(event) => setReceived(event.target.value)} type="number" min="0" step=".01" placeholder="Or enter amount" data-testid="input-amount-received" />{shortfall > 0 && <div className="notice danger-notice mt-2"><CircleDollarSign size={15} /><span>Short by {money(shortfall)}. <button className="underline font-bold" onClick={() => setShortfallCredit(true)} data-testid="button-convert-credit">Record balance as credit</button></span></div>}{change > 0 && <div className="notice success-notice mt-2"><CheckCircle2 size={15} /><span>Change due: <strong>{money(change)}</strong>{method === 'Cash' && <label className="ml-2"><input type="checkbox" checked={cannotChange} onChange={(event) => setCannotChange(event.target.checked)} data-testid="checkbox-change-owed" /> record as owed</label>}</span></div>}</div>}{(method === 'Credit' || shortfallCredit || cannotChange) && <div className="form-grid"><div className="field"><label>Customer name</label><input value={customer} onChange={(event) => setCustomer(event.target.value)} placeholder="e.g. Tariro Moyo" data-testid="input-sale-customer" /></div><div className="field"><label>Phone (optional)</label><input value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="07..." data-testid="input-sale-phone" /></div></div>}<button className="btn btn-primary btn-full min-h-[48px]" onClick={complete} data-testid="button-complete-sale"><CheckCircle2 size={17} /> Complete sale · {money(total)}</button></div>}</section></div></>;
+  return <><div className="flex items-center gap-3 mb-6"><button className="icon-btn" onClick={() => go('/')} data-testid="button-back-sale"><ArrowLeft size={18} /></button><div><div className="eyebrow">Counter mode</div><h1 className="page-heading !mb-0">New sale</h1></div></div><div className="sale-layout"><section><div className="toolbar"><div className="search-box"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search products" data-testid="input-sale-search" /></div><select className="filter-select" value={category} onChange={(event) => setCategory(event.target.value)} data-testid="select-sale-category">{categories.map((item) => <option key={item}>{item}</option>)}</select></div><div className="sale-products">{visible.map((product) => <button key={product.id} className="sale-product" disabled={product.stock < 1} onClick={() => { add(product); notify(`${product.name} added`); }} data-testid={`button-add-product-${product.id}`}><div className="flex justify-between gap-2"><span className="product-name">{product.name}</span><Plus size={16} color="#238057" /></div><div className="product-category">{product.category}</div><div className="product-price">{money(product.price)}</div><div className="stock-line"><span>{product.stock} in stock</span>{product.stock < 3 ? <span className="stock-low">Low</span> : <span className="stock-ok">Ready</span>}</div></button>)}</div>{!visible.length && <div className="card empty-state"><div className="empty-icon"><Search size={22} /></div><h3>No matching products</h3><p>Try a different search or add this product in Stock.</p></div>}</section><section className="card card-pad cart-card"><div className="section-head mt-0"><div><div className="section-title">Cart <span className="muted">({cart.reduce((sum, item) => sum + item.quantity, 0)})</span></div><div className="muted text-[11px] mt-1">Tap products to add them</div></div><ShoppingCart size={19} color="#1b8154" /></div>{cart.length ? <div className="cart-items">{cart.map((item) => <div className="cart-line" key={item.id}><div className="row-main"><div className="row-title">{item.name}</div><div className="row-meta">{money(item.price)} each</div></div><div className="qty-controls"><button onClick={() => adjust(item.id, -1)} data-testid={`button-minus-cart-${item.id}`}><Minus size={13} /></button><span>{item.quantity}</span><button onClick={() => adjust(item.id, 1)} data-testid={`button-plus-cart-${item.id}`}><Plus size={13} /></button></div><strong className="text-[13px] text-[#176744]">{money(item.price * item.quantity)}</strong><button className="icon-btn !w-7 !h-7 !border-0 !bg-transparent !text-[#bd625b]" onClick={() => setCart((items) => items.filter((entry) => entry.id !== item.id))} data-testid={`button-remove-cart-${item.id}`}><Trash2 size={14} /></button></div>)}</div> : <div className="empty-state !py-8"><div className="empty-icon"><ShoppingCart size={21} /></div><h3>Your cart is ready</h3><p>Choose a product to begin this sale.</p></div>}<div className="cart-total"><span>Subtotal</span><strong>{money(total)}</strong></div>{cart.length > 0 && <div className="grid gap-4"><div><label className="field"><span>Payment method</span></label><div className="payment-methods mt-2">{['Cash', 'Credit', 'Mobile Money'].map((item) => <button key={item} className={`payment-method ${method === item ? 'active' : ''}`} onClick={() => { setMethod(item as Sale['method']); if (item === 'Mobile Money') setReceived(total.toFixed(2)); }} data-testid={`button-payment-${item.toLowerCase().replace(' ', '-')}`}>{item}</button>)}</div></div>{method !== 'Credit' && <div><label className="field"><span>Amount received</span></label><div className="amount-shortcuts mt-2"><button onClick={() => setReceived(total.toFixed(2))} data-testid="button-exact-amount">Exact {money(total)}</button>{[1, 2, 5, 10, 20].map((amount) => <button key={amount} onClick={() => setReceived((Number(received) + amount).toFixed(2))} data-testid={`button-received-${amount}`}>+${amount}</button>)}</div><input className="field-input mt-2 w-full min-h-[44px] rounded-[12px] border border-[#dce9e0] px-3 outline-none" value={received} onChange={(event) => setReceived(event.target.value)} type="number" min="0" step=".01" placeholder="Or enter amount" data-testid="input-amount-received" />{shortfall > 0 && <div className="notice danger-notice mt-2"><CircleDollarSign size={15} /><span>Short by {money(shortfall)}. <button className="underline font-bold" onClick={() => setShortfallCredit(true)} data-testid="button-convert-credit">Record balance as credit</button></span></div>}{change > 0 && <div className="notice success-notice mt-2"><CheckCircle2 size={15} /><span>Change due: <strong>{money(change)}</strong>{method === 'Cash' && <label className="ml-2"><input type="checkbox" checked={cannotChange} onChange={(event) => setCannotChange(event.target.checked)} data-testid="checkbox-change-owed" /> record as owed</label>}</span></div>}</div>}{(method === 'Credit' || shortfallCredit || cannotChange) && <div className="form-grid"><div className="field"><label>Customer name</label><input value={customer} onChange={(event) => setCustomer(event.target.value)} placeholder="e.g. Tariro Moyo" data-testid="input-sale-customer" /><div className="field"><label>Phone (optional)</label><input value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="07..." data-testid="input-sale-phone" /></div></div>}<button className="btn btn-primary btn-full min-h-[48px]" onClick={complete} data-testid="button-complete-sale"><CheckCircle2 size={17} /> Complete sale · {money(total)}</button></div>}</section></div></>;
 }
 
 function StockPageCompact({ products, setProducts, notify, openProduct, onAdd }: { products: Product[]; setProducts: React.Dispatch<React.SetStateAction<Product[]>>; notify: (message: string) => void; openProduct: (product: Product) => void; onAdd: () => void }) {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('All');
-  const [expandedProduct, setExpandedProduct] = useState<number | null>(null);
+  const [expandedProduct, setExpandedProduct] = useState<PosRecordId | null>(null);
   const categories = ['All', ...Array.from(new Set(products.map((product) => product.category)))];
   const visible = products.filter((product) => product.name.toLowerCase().includes(query.toLowerCase()) && (category === 'All' || product.category === category));
   return <><div className="flex items-end justify-between gap-3 mb-7"><div><div className="eyebrow">Inventory</div><h1 className="page-heading !mb-1">Products</h1><div className="muted text-[13px]">{products.length} products · low stock is 2 units or less</div></div><button className="btn btn-primary" onClick={onAdd} data-testid="button-add-product"><Plus size={16} /> Add product</button></div><div className="toolbar"><div className="search-box"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search products" data-testid="input-stock-search" /></div><select className="filter-select" value={category} onChange={(event) => setCategory(event.target.value)} data-testid="select-stock-category">{categories.map((item) => <option key={item}>{item}</option>)}</select></div>{visible.length ? <div className="stock-list">{visible.map((product) => { const expanded = expandedProduct === product.id; return <div className={`product-card stock-card ${expanded ? 'expanded' : ''}`} key={product.id} data-testid={`card-product-${product.id}`}><button className="stock-summary" onClick={() => setExpandedProduct(expanded ? null : product.id)} data-testid={`button-toggle-product-${product.id}`}><span><span className="product-name">{product.name}</span><span className="product-category">{product.category}</span></span><span className="stock-summary-meta"><span className={product.stock <= 2 ? 'stock-low' : 'stock-ok'}>{product.stock} units</span><ChevronDown size={17} className={expanded ? 'rotate-180' : ''} /></span></button>{expanded && <div className="stock-details"><div className="stock-detail-prices"><div><span>Sell</span><strong>{money(product.price)}</strong></div><div><span>Cost</span><strong>{money(product.cost)}</strong></div><div><span>Margin</span><strong>{money(product.price - product.cost)}</strong></div></div><div className="stock-detail-actions"><div className="qty-controls !ml-0"><button onClick={() => setProducts((items) => items.map((item) => item.id === product.id ? { ...item, stock: Math.max(0, item.stock - 1) } : item))} data-testid={`button-stock-minus-${product.id}`}><Minus size={13} /></button><span>{product.stock}</span><button onClick={() => setProducts((items) => items.map((item) => item.id === product.id ? { ...item, stock: item.stock + 1 } : item))} data-testid={`button-stock-plus-${product.id}`}><Plus size={13} /></button></div><div className="flex gap-1"><button className="icon-btn !w-8 !h-8" onClick={() => openProduct(product)} data-testid={`button-edit-product-${product.id}`}><Pencil size={15} /></button><button className="icon-btn !w-8 !h-8 !text-[#bd625b]" onClick={() => { if (window.confirm(`Delete ${product.name}?`)) { setProducts((items) => items.filter((item) => item.id !== product.id)); notify('Product deleted'); } }} data-testid={`button-delete-product-${product.id}`}><Trash2 size={15} /></button></div></div></div>}</div>; })}</div> : <div className="card empty-state"><div className="empty-icon"><Package size={23} /></div><h3>No products here yet</h3><p>Add your first product so the counter can move quickly.</p><button className="btn btn-primary" onClick={onAdd} data-testid="button-empty-add-product"><Plus size={15} /> Add product</button></div>}</>;
 }
 
 function StockPage({ products, setProducts, notify, openProduct, onAdd }: { products: Product[]; setProducts: React.Dispatch<React.SetStateAction<Product[]>>; notify: (message: string) => void; openProduct: (product: Product) => void; onAdd: () => void }) {
-  const [query, setQuery] = useState(''); const [category, setCategory] = useState('All'); const [expandedProduct, setExpandedProduct] = useState<number | null>(null);
+  const [query, setQuery] = useState(''); const [category, setCategory] = useState('All'); const [expandedProduct, setExpandedProduct] = useState<PosRecordId | null>(null);
   const categories = ['All', ...Array.from(new Set(products.map((product) => product.category)))];
   const visible = products.filter((product) => product.name.toLowerCase().includes(query.toLowerCase()) && (category === 'All' || product.category === category));
   return <><div className="flex items-end justify-between gap-3 mb-7"><div><div className="eyebrow">Inventory</div><h1 className="page-heading !mb-1">Stock that stays ready.</h1><div className="muted text-[13px]">{products.length} products registered · low stock is 2 units or less</div></div><button className="btn btn-primary" onClick={onAdd} data-testid="button-add-product"><Plus size={16} /> Add product</button></div><div className="toolbar"><div className="search-box"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search products" data-testid="input-stock-search" /></div><select className="filter-select" value={category} onChange={(event) => setCategory(event.target.value)} data-testid="select-stock-category">{categories.map((item) => <option key={item}>{item}</option>)}</select></div>{visible.length ? <div className="product-grid">{visible.map((product) => <div className="product-card" key={product.id} data-testid={`card-product-${product.id}`}><div className="product-top"><div><div className="product-name">{product.name}</div><div className="product-category">{product.category}</div></div><div className="flex gap-1"><button className="icon-btn !w-8 !h-8 !border-0" onClick={() => openProduct(product)} data-testid={`button-edit-product-${product.id}`}><Pencil size={15} /></button><button className="icon-btn !w-8 !h-8 !border-0 !text-[#bd625b]" onClick={() => { if (window.confirm(`Delete ${product.name}?`)) { setProducts((items) => items.filter((item) => item.id !== product.id)); notify('Product deleted'); } }} data-testid={`button-delete-product-${product.id}`}><Trash2 size={15} /></button></div></div><div className="product-price">{money(product.price)}</div><div className="stock-line"><span>Cost {money(product.cost)}</span><span className={product.stock <= 2 ? 'stock-low' : 'stock-ok'}>{product.stock <= 2 ? 'Low stock' : `${product.stock} ready`}</span></div><div className="flex items-center justify-between mt-4 pt-3 border-t border-[#edf2ee]"><div className="qty-controls !ml-0"><button onClick={() => setProducts((items) => items.map((item) => item.id === product.id ? { ...item, stock: Math.max(0, item.stock - 1) } : item))} data-testid={`button-stock-minus-${product.id}`}><Minus size={13} /></button><span>{product.stock}</span><button onClick={() => setProducts((items) => items.map((item) => item.id === product.id ? { ...item, stock: item.stock + 1 } : item))} data-testid={`button-stock-plus-${product.id}`}><Plus size={13} /></button></div><button className="btn btn-ghost !min-h-[31px] !px-2 text-[11px]" onClick={() => { openProduct(product); }} data-testid={`button-restock-${product.id}`}>Edit details</button></div></div>)}</div> : <div className="card empty-state"><div className="empty-icon"><Package size={23} /></div><h3>No products here yet</h3><p>Add your first product so the counter can move quickly.</p><button className="btn btn-primary" onClick={onAdd} data-testid="button-empty-add-product"><Plus size={15} /> Add product</button></div>}</>;
@@ -258,7 +454,35 @@ function ChangeRow({ record, onSettle }: { record: ChangeOwed; onSettle: () => v
 
 function ReportsPage({ sales, credits }: { sales: Sale[]; credits: Credit[] }) { const range = (days: number) => sales.filter((sale) => Date.now() - new Date(Number(sale.date) || sale.date).getTime() < days * 86400000); const summarize = (items: Sale[]) => ({ sales: items.reduce((sum, sale) => sum + sale.paidAmount, 0), profit: items.reduce((sum, sale) => sum + sale.profit * (sale.paidAmount / Math.max(.01, sale.amount)), 0), count: items.length }); const periods = [{ label: 'Today', value: summarize(range(1)) }, { label: 'This week', value: summarize(range(7)) }, { label: 'This month', value: summarize(range(30)) }]; return <><div className="eyebrow">A quieter view of the numbers</div><h1 className="page-heading">Reports</h1><div className="card card-pad"><div className="section-head mt-0"><div className="section-title">Sales & profit</div><FileText size={19} color="#1b8154" /></div>{periods.map((period) => <div className="sale-row" key={period.label}><div className="metric-icon"><BarChart3 size={17} /></div><div className="row-main"><div className="row-title">{period.label}</div><div className="row-meta">{period.value.count} completed {period.value.count === 1 ? 'sale' : 'sales'}</div></div><div className="text-right"><div className="row-amount">{money(period.value.sales)}</div><div className="row-meta">profit {money(period.value.profit)}</div></div></div>)}</div><div className="split-grid mt-4"><div className="card card-pad"><div className="section-title mb-4">Payment mix</div>{['Cash', 'Mobile Money', 'Credit'].map((method) => { const total = sales.filter((sale) => sale.method === method).reduce((sum, sale) => sum + sale.paidAmount, 0); return <div className="flex justify-between items-center py-3 border-t border-[#edf2ee] text-[13px]" key={method}><span>{method}</span><strong className="text-[#196a46]">{money(total)}</strong></div>; })}</div><div className="card card-pad"><div className="section-title mb-4">Customer book</div><div className="summary-mini gold"><label>Still to collect</label><strong>{money(credits.reduce((sum, credit) => sum + credit.original - credit.paid, 0))}</strong></div><div className="muted text-[12px] mt-4">Keep this close when planning your next supplier run.</div></div></div></>; }
 
-function ProfilePage({ profile, openProfile, openPassword, onLogout }: { profile: Profile; openProfile: () => void; openPassword: () => void; onLogout: () => void }) { return <><div className="eyebrow">Your TuckSmart</div><h1 className="page-heading">Profile</h1><div className="profile-layout"><div className="card card-pad profile-card"><div className="profile-avatar">{initials(profile.fullName)}</div><div className="profile-name">{profile.fullName}</div><div className="profile-shop">{profile.shopName}</div><div className="details-list"><div className="detail-item"><label>Phone number</label><span>{profile.phone}</span></div><div className="detail-item"><label>Storage</label><span className="text-[#28724d]">Saved offline on this device</span></div></div><button className="btn btn-danger btn-full mt-6" onClick={onLogout} data-testid="button-logout"><LogOut size={16} /> Log out</button></div><div className="card card-pad"><div className="section-head mt-0"><div><div className="section-title">Shop details</div><div className="muted text-[12px] mt-1">Shown on your TuckSmart profile</div></div><Settings2 size={18} color="#799084" /></div><div className="details-list"><div className="detail-item"><label>Full name</label><span>{profile.fullName}</span></div><div className="detail-item"><label>Shop name</label><span>{profile.shopName}</span></div><div className="detail-item"><label>Phone</label><span>{profile.phone}</span></div></div><div className="form-actions"><button className="btn btn-light" onClick={openProfile} data-testid="button-edit-profile"><Pencil size={15} /> Edit profile</button><button className="btn btn-outline" onClick={openPassword} data-testid="button-change-password">Change password</button></div></div></div></>; }
+function ProfilePage({ profile, email, syncCopy, openProfile, onLogout }: { profile: Profile; email: string; syncCopy: string; openProfile: () => void; onLogout: () => void }) {
+  return <>
+    <div className="eyebrow">Your TuckSmart</div><h1 className="page-heading">Profile</h1>
+    <div className="profile-layout">
+      <div className="card card-pad profile-card">
+        <div className="profile-avatar">{initials(profile.fullName || email || 'TuckSmart')}</div>
+        <div className="profile-name">{profile.fullName || 'Shop owner'}</div>
+        <div className="profile-shop">{email}</div>
+        <div className="details-list">
+          <div className="detail-item"><label>Shop</label><span>{profile.shopName || 'Not set yet'}</span></div>
+          <div className="detail-item"><label>Phone number</label><span>{profile.phone || 'Not set'}</span></div>
+          <div className="detail-item"><label>Sync</label><span className="text-[#28724d]">{syncCopy}</span></div>
+        </div>
+        <button className="btn btn-danger btn-full mt-6" onClick={onLogout} data-testid="button-logout"><LogOut size={16} /> Sign out</button>
+      </div>
+      <div className="card card-pad">
+        <div className="section-head mt-0"><div><div className="section-title">Shop details</div><div className="muted text-[12px] mt-1">Shared with your other signed-in devices.</div></div><Settings2 size={18} color="#799084" /></div>
+        <div className="details-list">
+          <div className="detail-item"><label>Full name</label><span>{profile.fullName || 'Not set'}</span></div>
+          <div className="detail-item"><label>Shop name</label><span>{profile.shopName || 'Not set'}</span></div>
+          <div className="detail-item"><label>Phone</label><span>{profile.phone || 'Not set'}</span></div>
+        </div>
+        <div className="form-actions">
+          <button className="btn btn-light" onClick={openProfile} data-testid="button-edit-profile"><Pencil size={15} /> Edit shop details</button>
+        </div>
+      </div>
+    </div>
+  </>;
+}
 function EmptyPage({ title, detail, goHome }: { title: string; detail: string; goHome: () => void }) { return <div className="card empty-state"><div className="empty-icon"><FileText size={22} /></div><h3>{title}</h3><p>{detail}</p><button className="btn btn-primary" onClick={goHome} data-testid="button-go-home">Back home</button></div>; }
 function EmptyContent({ icon: Icon, title, detail }: { icon: typeof FileText; title: string; detail: string }) { return <div className="empty-state"><div className="empty-icon"><Icon size={22} /></div><h3>{title}</h3><p>{detail}</p></div>; }
 
@@ -310,37 +534,4 @@ function SettlementModal({ type, record, onClose, onSave }: { type: 'credit' | '
   </Modal>;
 }
 function ProfileModal({ profile, onClose, onSave }: { profile: Profile; onClose: () => void; onSave: (profile: Profile) => void }) { const [draft, setDraft] = useState(profile); return <Modal title="Edit profile" onClose={onClose}><form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); onSave(draft); }}><div className="field"><label>Full name</label><input value={draft.fullName} onChange={(e) => setDraft({ ...draft, fullName: e.target.value })} data-testid="input-profile-name" /></div><div className="field"><label>Shop name</label><input value={draft.shopName} onChange={(e) => setDraft({ ...draft, shopName: e.target.value })} data-testid="input-profile-shop" /></div><div className="field"><label>Phone</label><input value={draft.phone} onChange={(e) => setDraft({ ...draft, phone: e.target.value })} data-testid="input-profile-phone" /></div><div className="form-actions"><button type="button" className="btn btn-ghost" onClick={onClose} data-testid="button-cancel-profile">Cancel</button><button className="btn btn-primary" type="submit" data-testid="button-save-profile"><Check size={15} /> Save changes</button></div></form></Modal>; }
-function PasswordModal({ profile, onClose, onSave }: { profile: Profile; onClose: () => void; onSave: (password: string) => void }) { const [current, setCurrent] = useState(''); const [next, setNext] = useState(''); const [confirm, setConfirm] = useState(''); const [error, setError] = useState(''); return <Modal title="Change password" onClose={onClose}><form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); if (current !== profile.password) return setError('Current password does not match.'); if (next.length < 6) return setError('Use at least 6 characters for your new password.'); if (next !== confirm) return setError('New passwords do not match.'); onSave(next); }}><div className="field"><label>Current password</label><input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} data-testid="input-current-password" /></div><div className="field"><label>New password</label><input type="password" value={next} onChange={(e) => setNext(e.target.value)} data-testid="input-new-password" /></div><div className="field"><label>Confirm new password</label><input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} data-testid="input-confirm-password" /></div>{error && <div className="field-error">{error}</div>}<div className="form-actions"><button type="button" className="btn btn-ghost" onClick={onClose} data-testid="button-cancel-password">Cancel</button><button className="btn btn-primary" type="submit" data-testid="button-save-password">Update password</button></div></form></Modal>; }
-
-function SimpleAuthScreen({ profile, setProfile, onLogin, notify }: { profile: Profile; setProfile: React.Dispatch<React.SetStateAction<Profile>>; onLogin: () => void; notify: (message: string) => void }) {
-  const [mode, setMode] = useState<'login' | 'signup'>('login');
-  const [phone, setPhone] = useState('');
-  const [password, setPassword] = useState('');
-  const [name, setName] = useState('');
-  const [shop, setShop] = useState('');
-  const [confirm, setConfirm] = useState('');
-  const [error, setError] = useState('');
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    setError('');
-    if (!phone.trim() || !password) return setError('Enter your phone number and password.');
-    if (mode === 'login') {
-      if (phone.replace(/\s/g, '') !== profile.phone.replace(/\s/g, '') || password !== profile.password) return setError('That phone number or password is not recognised.');
-      onLogin();
-      return;
-    }
-    if (!name.trim() || !shop.trim()) return setError('Add your name and shop name.');
-    if (password.length < 6) return setError('Use at least 6 characters for your password.');
-    if (password !== confirm) return setError('Passwords do not match.');
-    setProfile({ fullName: name.trim(), shopName: shop.trim(), phone: phone.trim(), password });
-    onLogin();
-    notify('Account created');
-  };
-  return <main className="simple-auth-screen"><section className="simple-auth-card"><img className="simple-auth-logo" src={tucksmartIcon} alt="TuckSmart" /><div className="simple-auth-brand">TuckSmart</div><h1>{mode === 'login' ? 'Welcome back' : 'Create your account'}</h1><p className="simple-auth-intro">{mode === 'login' ? 'Sign in to manage your shop.' : 'Set up your shop and start selling.'}</p><div className="simple-auth-tabs"><button className={mode === 'login' ? 'active' : ''} onClick={() => { setMode('login'); setError(''); }} data-testid="button-auth-login">Sign in</button><button className={mode === 'signup' ? 'active' : ''} onClick={() => { setMode('signup'); setError(''); }} data-testid="button-auth-signup">Sign up</button></div><form className="simple-auth-form" onSubmit={submit}>{mode === 'signup' && <><div className="field"><label>Full name</label><input value={name} onChange={(event) => setName(event.target.value)} placeholder="Your name" data-testid="input-signup-name" /></div><div className="field"><label>Shop name</label><input value={shop} onChange={(event) => setShop(event.target.value)} placeholder="Your shop name" data-testid="input-signup-shop" /></div></>}<div className="field"><label>Phone number</label><input value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="07X XXX XXXX" inputMode="tel" data-testid="input-auth-phone" /></div><div className="field"><label>Password</label><input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Your password" data-testid="input-auth-password" /></div>{mode === 'signup' && <div className="field"><label>Confirm password</label><input type="password" value={confirm} onChange={(event) => setConfirm(event.target.value)} placeholder="Repeat your password" data-testid="input-signup-confirm" /></div>}{error && <div className="field-error">{error}</div>}<button className="btn btn-primary btn-full simple-auth-submit" type="submit" data-testid="button-submit-auth">{mode === 'login' ? 'Sign in' : 'Create account'} <ArrowRight size={16} /></button></form></section></main>;
-}
-
-function AuthScreen({ profile, setProfile, onLogin, notify }: { profile: Profile; setProfile: React.Dispatch<React.SetStateAction<Profile>>; onLogin: () => void; notify: (message: string) => void }) {
-  return <SimpleAuthScreen profile={profile} setProfile={setProfile} onLogin={onLogin} notify={notify} />;
-}
-
 export default App;

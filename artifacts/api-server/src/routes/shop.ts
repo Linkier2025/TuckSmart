@@ -51,6 +51,8 @@ router.post("/shop/sync", requireShopUser, async (req, res): Promise<void> => {
 
   const ownerId = res.locals.userId as string;
   const { operationId, baseState, state, importIfEmpty } = parsed.data;
+  const incomingState = JSON.parse(JSON.stringify(state)) as PosState;
+  const incomingBaseState = JSON.parse(JSON.stringify(baseState)) as PosState;
 
   const response = await db.transaction(async (tx) => {
     await tx
@@ -89,11 +91,11 @@ router.post("/shop/sync", requireShopUser, async (req, res): Promise<void> => {
       current.revision === 0 &&
       !hasShopData(current.state)
     ) {
-      merged = { state: state as PosState, conflicts: [] };
+      merged = { state: incomingState, conflicts: [] };
     } else {
       merged = mergePosStates(
-        baseState as PosState,
-        state as PosState,
+        incomingBaseState,
+        incomingState,
         current.state,
       );
     }

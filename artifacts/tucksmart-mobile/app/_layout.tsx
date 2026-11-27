@@ -94,7 +94,7 @@ export default function RootLayout() {
           <GestureHandlerRootView style={{ flex: 1 }}>
             <KeyboardProvider>
               <ClerkProvider
-                publishableKey={publishableKey}
+                publishableKey={publishableKey!}
                 tokenCache={tokenCache}
                 proxyUrl={clerkProxyUrl}
               >

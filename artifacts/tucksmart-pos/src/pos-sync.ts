@@ -1,4 +1,4 @@
-import { useGetShopState, useSyncShopState } from '@workspace/api-client-react';
+import { getGetShopStateQueryKey, useGetShopState, useSyncShopState } from '@workspace/api-client-react';
 import {
   EMPTY_POS_STATE,
   equalPosState,
@@ -8,11 +8,19 @@ import {
   type PosState,
   type ShopSyncRequest,
 } from '@workspace/api-zod';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 
-type QueueItem = ShopSyncRequest & { attempted: boolean };
+type QueueItem = Omit<ShopSyncRequest, 'baseState' | 'state'> & {
+  baseState: PosState;
+  state: PosState;
+  attempted: boolean;
+};
 type SyncBase = { revision: number; state: PosState };
 export type BrowserSyncStatus = 'loading' | 'saved' | 'offline' | 'pending' | 'syncing' | 'failed';
+
+function decodePosState(value: unknown): PosState {
+  return normalizeLegacyPayments(JSON.parse(JSON.stringify(value)) as PosState);
+}
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -53,13 +61,18 @@ function legacyBrowserState(): PosState {
   });
 }
 
-export function useShopSync(ownerId: string, state: PosState, setState: (next: PosState) => void) {
+export function useShopSync(
+  ownerId: string,
+  state: PosState,
+  setState: Dispatch<SetStateAction<PosState>>,
+) {
   const stateKey = `ts_data_${ownerId}`;
   const baseKey = `ts_sync_base_${ownerId}`;
   const queueKey = `ts_sync_queue_${ownerId}`;
   const importKey = `ts_browser_imported_${ownerId}`;
   const query = useGetShopState({
     query: {
+      queryKey: getGetShopStateQueryKey(),
       enabled: Boolean(ownerId),
       retry: false,
       refetchInterval: 30_000,
@@ -73,6 +86,7 @@ export function useShopSync(ownerId: string, state: PosState, setState: (next: P
   const [error, setError] = useState('');
   const [conflicts, setConflicts] = useState<string[]>([]);
   const [retryNonce, setRetryNonce] = useState(0);
+  const [serverHydrated, setServerHydrated] = useState(false);
   const baseRef = useRef<SyncBase>(readJson(baseKey, { revision: 0, state: EMPTY_POS_STATE }));
   const queueRef = useRef(queue);
   const stateRef = useRef(state);
@@ -93,21 +107,21 @@ export function useShopSync(ownerId: string, state: PosState, setState: (next: P
     const normalized = normalizeLegacyPayments(nextState);
     const currentQueue = queueRef.current;
     const tail = currentQueue.at(-1);
-    if (tail && equalPosState(tail.state as PosState, normalized)) return;
+    if (tail && equalPosState(tail.state, normalized)) return;
     if (!tail && !importIfEmpty && equalPosState(baseRef.current.state, normalized)) return;
 
     const canReplace = Boolean(tail && !tail.attempted);
     const base = explicitBase
       ?? (canReplace && tail
-        ? { revision: tail.baseRevision, state: tail.baseState as PosState }
+        ? { revision: tail.baseRevision, state: tail.baseState }
         : tail
-          ? { revision: tail.baseRevision + 1, state: tail.state as PosState }
+          ? { revision: tail.baseRevision + 1, state: tail.state }
           : baseRef.current);
     const item: QueueItem = {
       operationId: makeRecordId(),
       baseRevision: base.revision,
-      baseState: base.state as ShopSyncRequest['baseState'],
-      state: normalized as ShopSyncRequest['state'],
+      baseState: base.state,
+      state: normalized,
       importIfEmpty,
       attempted: false,
     };
@@ -144,7 +158,7 @@ export function useShopSync(ownerId: string, state: PosState, setState: (next: P
     if (!query.data) return;
     const remote: SyncBase = {
       revision: query.data.revision,
-      state: normalizeLegacyPayments(query.data.state as unknown as PosState),
+      state: decodePosState(query.data.state),
     };
 
     if (!initializedRef.current) {
@@ -175,6 +189,7 @@ export function useShopSync(ownerId: string, state: PosState, setState: (next: P
       localStorage.setItem(baseKey, JSON.stringify(remote));
       initializedRef.current = true;
       remoteRevisionRef.current = remote.revision;
+      setServerHydrated(true);
       return;
     }
 
@@ -191,10 +206,10 @@ export function useShopSync(ownerId: string, state: PosState, setState: (next: P
   }, [baseKey, enqueue, importKey, query.data, setState, state, stateKey]);
 
   useEffect(() => {
-    if (!initializedRef.current) return;
+    if (!serverHydrated) return;
     const timer = window.setTimeout(() => enqueue(state), 350);
     return () => window.clearTimeout(timer);
-  }, [enqueue, state]);
+  }, [enqueue, serverHydrated, state]);
 
   useEffect(() => {
     if (!query.data || !online || error || sendingRef.current || queueRef.current.length === 0) return;
@@ -206,10 +221,10 @@ export function useShopSync(ownerId: string, state: PosState, setState: (next: P
     const attempted = { ...head, attempted: true };
     saveQueue([attempted, ...queueRef.current.slice(1)]);
     const { attempted: _attempted, ...request } = attempted;
-    void mutation.mutateAsync({ data: request }).then((response) => {
+    void mutation.mutateAsync({ data: request as unknown as ShopSyncRequest }).then((response) => {
       const nextBase: SyncBase = {
         revision: response.revision,
-        state: normalizeLegacyPayments(response.state as unknown as PosState),
+        state: decodePosState(response.state),
       };
       baseRef.current = nextBase;
       remoteRevisionRef.current = Math.max(remoteRevisionRef.current, nextBase.revision);
@@ -219,7 +234,7 @@ export function useShopSync(ownerId: string, state: PosState, setState: (next: P
       saveQueue(remaining);
       setConflicts(response.conflicts ?? []);
       setError('');
-      if (remaining.length === 0 && equalPosState(stateRef.current, attempted.state as PosState)) {
+      if (remaining.length === 0 && equalPosState(stateRef.current, attempted.state)) {
         setState(nextBase.state);
       }
       void query.refetch();

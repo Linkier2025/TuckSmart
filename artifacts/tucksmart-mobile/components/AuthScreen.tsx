@@ -26,8 +26,8 @@ function errorMessage(error: unknown): string {
 export function AuthScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { signIn, setActive: setActiveSignIn, isLoaded: signInLoaded } = useSignIn();
-  const { signUp, setActive: setActiveSignUp, isLoaded: signUpLoaded } = useSignUp();
+  const { signIn } = useSignIn();
+  const { signUp } = useSignUp();
   const [mode, setMode] = useState<'sign-in' | 'sign-up'>('sign-in');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -42,40 +42,49 @@ export function AuthScreen() {
     setBusy(true);
     try {
       if (mode === 'sign-in') {
-        if (!signInLoaded) return;
-        const result = await signIn.create({
-          identifier: email.trim(),
+        const result = await signIn.password({
+          emailAddress: email.trim(),
           password,
         });
-        if (result.status === 'complete') {
-          await setActiveSignIn({ session: result.createdSessionId });
+        if (result.error) throw result.error;
+        if (signIn.status === 'complete') {
+          const finalized = await signIn.finalize();
+          if (finalized.error) throw finalized.error;
         } else {
-          setError('Your account needs another verification step. Try again or contact support.');
+          setError('This account needs an additional verification step. Use the web app to finish signing in.');
         }
         return;
       }
 
-      if (!signUpLoaded) return;
       if (verification) {
-        const result = await signUp.attemptEmailAddressVerification({ code: code.trim() });
-        if (result.status === 'complete') {
-          await setActiveSignUp({ session: result.createdSessionId });
+        const result = await signUp.verifications.verifyEmailCode({ code: code.trim() });
+        if (result.error) throw result.error;
+        if (signUp.status === 'complete') {
+          const finalized = await signUp.finalize();
+          if (finalized.error) throw finalized.error;
         } else {
-          setError('That verification code was not accepted. Check the email and try again.');
+          setError('Your account still needs another step. Check the details and try again.');
         }
         return;
       }
 
-      const result = await signUp.create({
+      const result = await signUp.password({
         emailAddress: email.trim(),
         password,
         firstName: name.trim(),
       });
-      if (result.status === 'complete') {
-        await setActiveSignUp({ session: result.createdSessionId });
+      if (result.error) throw result.error;
+      if (signUp.status === 'complete') {
+        const finalized = await signUp.finalize();
+        if (finalized.error) throw finalized.error;
       } else {
-        await signUp.prepareEmailAddressVerification({ strategy: 'email_code' });
-        setVerification(true);
+        if (signUp.unverifiedFields.some((field) => field === 'email_address')) {
+          const verificationResult = await signUp.verifications.sendEmailCode();
+          if (verificationResult.error) throw verificationResult.error;
+          setVerification(true);
+        } else {
+          setError('Your account needs another setup step. Review your details and try again.');
+        }
       }
     } catch (cause) {
       setError(errorMessage(cause));
@@ -186,7 +195,7 @@ export function AuthScreen() {
             label={busy ? 'Please wait…' : verification ? 'Verify email' : mode === 'sign-in' ? 'Sign in' : 'Create account'}
             icon={verification ? 'mail' : 'arrow-right'}
             onPress={() => void submit()}
-            disabled={busy || (mode === 'sign-in' ? !signInLoaded : !signUpLoaded)}
+            disabled={busy}
             testID="auth-submit"
           />
           {verification ? (

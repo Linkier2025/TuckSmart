@@ -12,7 +12,7 @@ const tucksmartIcon = require('@/assets/images/icon.png');
 
 function StatCard({ label, value, icon, tone }: { label: string; value: string; icon: React.ComponentProps<typeof Feather>['name']; tone?: 'gold' | 'coral' }) {
   const colors = useColors();
-  const backgroundColor = tone === 'gold' ? colors.accent : tone === 'coral' ? '#fbe9e6' : colors.secondary;
+  const backgroundColor = tone === 'gold' ? colors.accent : tone === 'coral' ? colors.muted : colors.secondary;
   const iconColor = tone === 'gold' ? colors.accentForeground : tone === 'coral' ? colors.destructive : colors.primary;
   return (
     <Card style={styles.statCard}>
@@ -158,7 +158,7 @@ export default function HomeScreen() {
               ]}
             >
               <View style={[styles.saleIcon, { backgroundColor: colors.secondary }]}>
-                <Feather name="receipt" size={15} color={colors.primary} />
+                <Feather name="file-text" size={15} color={colors.primary} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.saleName, { color: colors.foreground }]} numberOfLines={1}>

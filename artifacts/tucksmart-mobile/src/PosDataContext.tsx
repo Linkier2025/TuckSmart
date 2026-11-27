@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useGetShopState, useSyncShopState } from '@workspace/api-client-react';
+import { getGetShopStateQueryKey, useGetShopState, useSyncShopState } from '@workspace/api-client-react';
 import {
   EMPTY_POS_STATE,
   equalPosState,
@@ -24,7 +24,11 @@ import React, {
 } from 'react';
 import { AppState } from 'react-native';
 
-type QueuedSync = ShopSyncRequest & { attempted: boolean };
+type QueuedSync = Omit<ShopSyncRequest, 'baseState' | 'state'> & {
+  baseState: PosState;
+  state: PosState;
+  attempted: boolean;
+};
 type SyncStatus = 'loading' | 'saved' | 'offline' | 'pending' | 'syncing' | 'failed';
 type StoredBase = { revision: number; state: PosState };
 
@@ -49,6 +53,10 @@ function safeJson<T>(value: string | null, fallback: T): T {
   }
 }
 
+function decodePosState(value: unknown): PosState {
+  return normalizeLegacyPayments(JSON.parse(JSON.stringify(value)) as PosState);
+}
+
 export function PosDataProvider({
   ownerId,
   children,
@@ -58,6 +66,7 @@ export function PosDataProvider({
   const baseKey = `tucksmart:${ownerId}:base`;
   const query = useGetShopState({
     query: {
+      queryKey: getGetShopStateQueryKey(),
       enabled: Boolean(ownerId),
       retry: false,
       refetchInterval: 45_000,
@@ -74,6 +83,7 @@ export function PosDataProvider({
   const [syncError, setSyncError] = useState('');
   const [conflicts, setConflicts] = useState<string[]>([]);
   const [retryNonce, setRetryNonce] = useState(0);
+  const [serverHydrated, setServerHydrated] = useState(false);
   const stateRef = useRef(state);
   const queueRef = useRef(queue);
   const baseRef = useRef<StoredBase>({ revision: 0, state: EMPTY_POS_STATE });
@@ -156,24 +166,24 @@ export function PosDataProvider({
       const normalized = normalizeLegacyPayments(nextState);
       const currentQueue = queueRef.current;
       const tail = currentQueue.at(-1);
-      if (tail && equalPosState(tail.state as PosState, normalized)) return;
+      if (tail && equalPosState(tail.state, normalized)) return;
       if (!tail && !importIfEmpty && equalPosState(baseRef.current.state, normalized)) return;
 
       const canReplaceTail = Boolean(tail && !tail.attempted);
       const base = explicitBase
         ?? (canReplaceTail && tail
-          ? { revision: tail.baseRevision, state: tail.baseState as PosState }
+          ? { revision: tail.baseRevision, state: tail.baseState }
           : tail
             ? {
                 revision: tail.baseRevision + 1,
-                state: tail.state as PosState,
+                state: tail.state,
               }
             : baseRef.current);
       const item: QueuedSync = {
         operationId: makeRecordId(),
         baseRevision: base.revision,
-        baseState: base.state as ShopSyncRequest['baseState'],
-        state: normalized as ShopSyncRequest['state'],
+        baseState: base.state,
+        state: normalized,
         importIfEmpty,
         attempted: false,
       };
@@ -194,7 +204,7 @@ export function PosDataProvider({
     if (!storageReady || !query.data) return;
     const remote: StoredBase = {
       revision: query.data.revision,
-      state: normalizeLegacyPayments(query.data.state as unknown as PosState),
+      state: decodePosState(query.data.state),
     };
 
     if (!initializedRef.current) {
@@ -213,6 +223,7 @@ export function PosDataProvider({
       }
       initializedRef.current = true;
       latestRemoteRevisionRef.current = remote.revision;
+      setServerHydrated(true);
       return;
     }
 
@@ -229,10 +240,10 @@ export function PosDataProvider({
   }, [baseKey, enqueueSnapshot, hasCachedState, query.data, state, storageReady]);
 
   useEffect(() => {
-    if (!storageReady || !initializedRef.current) return;
+    if (!storageReady || !serverHydrated) return;
     const timer = setTimeout(() => enqueueSnapshot(state), 450);
     return () => clearTimeout(timer);
-  }, [enqueueSnapshot, state, storageReady]);
+  }, [enqueueSnapshot, serverHydrated, state, storageReady]);
 
   useEffect(() => {
     if (
@@ -254,10 +265,10 @@ export function PosDataProvider({
     saveQueue([attempted, ...queueRef.current.slice(1)]);
 
     const { attempted: _attempted, ...request } = attempted;
-    void mutation.mutateAsync({ data: request }).then(async (response) => {
+    void mutation.mutateAsync({ data: request as unknown as ShopSyncRequest }).then(async (response) => {
       const nextBase: StoredBase = {
         revision: response.revision,
-        state: normalizeLegacyPayments(response.state as unknown as PosState),
+        state: decodePosState(response.state),
       };
       baseRef.current = nextBase;
       latestRemoteRevisionRef.current = Math.max(
@@ -273,7 +284,7 @@ export function PosDataProvider({
       setSyncError('');
       if (
         remaining.length === 0 &&
-        equalPosState(stateRef.current, attempted.state as PosState)
+        equalPosState(stateRef.current, attempted.state)
       ) {
         setState(nextBase.state);
       }

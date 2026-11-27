@@ -56,7 +56,7 @@ export default function SalesHistoryScreen() {
           {sales.map((sale, index) => (
             <View key={String(sale.id)} style={[styles.sale, index > 0 && { borderTopColor: colors.border, borderTopWidth: StyleSheet.hairlineWidth }]}>
               <View style={[styles.icon, { backgroundColor: colors.secondary }]}>
-                <Feather name="receipt" size={16} color={colors.primary} />
+                <Feather name="file-text" size={16} color={colors.primary} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.name, { color: colors.foreground }]} numberOfLines={2}>
@@ -74,7 +74,7 @@ export default function SalesHistoryScreen() {
           ))}
         </Card>
       ) : (
-        <Card><EmptyState icon="receipt" title="No sales found" detail="Try a different search or payment method." /></Card>
+        <Card><EmptyState icon="file-text" title="No sales found" detail="Try a different search or payment method." /></Card>
       )}
     </Screen>
   );
