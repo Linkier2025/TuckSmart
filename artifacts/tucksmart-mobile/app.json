@@ -6,11 +6,13 @@
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "tucksmart-mobile",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": false
     },
-    "android": {},
+    "android": {
+      "package": "com.linkier2025.tucksmart"
+    },
     "web": {
       "favicon": "./assets/images/icon.png",
       "output": "static"
@@ -23,6 +25,12 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "fca28e60-99c0-461a-9b5b-6d1f33f54a06"
+      }
+    },
+    "owner": "tuck-smart_dev"
   }
 }

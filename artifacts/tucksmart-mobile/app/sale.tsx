@@ -3,9 +3,10 @@ import { AppButton, Card, EmptyState, Field, Screen, ScreenTitle, SectionHeading
 import { makeRecordId, type PosChangeOwed, type PosCredit, type PosProduct, type PosSale } from '@workspace/api-zod';
 import { usePosData } from '@/src/PosDataContext';
 import { useRouter } from 'expo-router';
-import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useMemo, useRef, useState } from 'react';
+import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
+import type { KeyboardAwareScrollViewRef } from 'react-native-keyboard-controller';
 
 type CartItem = PosProduct & { quantity: number };
 const paymentMethods = ['Cash', 'Credit', 'Mobile Money'] as const;
@@ -24,14 +25,24 @@ export default function SaleScreen() {
   const [shortfallAsCredit, setShortfallAsCredit] = useState(false);
   const [changeOwed, setChangeOwed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const submitGuard = useRef(false);
+  const scrollRef = useRef<KeyboardAwareScrollViewRef>(null);
 
   const visibleProducts = useMemo(() => state.products.filter((product) =>
     product.name.toLowerCase().includes(search.trim().toLowerCase())), [search, state.products]);
   const total = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
-  const amountReceived = method === 'Mobile Money' ? total : Number(received) || 0;
+  const amountReceived = method === 'Mobile Money'
+    ? total
+    : method === 'Cash' && received.trim() === ''
+      ? total
+      : Number(received) || 0;
   const change = Math.max(0, amountReceived - total);
   const shortfall = Math.max(0, total - amountReceived);
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const openCart = () => {
+    Keyboard.dismiss();
+    requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
+  };
 
   const add = (product: PosProduct) => {
     if (product.stock < 1) return;
@@ -53,7 +64,7 @@ export default function SaleScreen() {
   };
 
   const completeSale = () => {
-    if (busy) return;
+    if (busy || submitGuard.current) return;
     if (!cart.length) return;
     if (method === 'Cash' && amountReceived < total && !shortfallAsCredit) {
       return setErrorMessage('Payment is short. Enter the amount or record the balance as credit.');
@@ -61,6 +72,7 @@ export default function SaleScreen() {
     if ((method === 'Credit' || shortfallAsCredit || changeOwed) && !customer.trim()) {
       return setErrorMessage('Add the customer name for this record.');
     }
+    submitGuard.current = true;
     setBusy(true);
     const date = new Date().toISOString();
     const sale: PosSale = {
@@ -72,6 +84,7 @@ export default function SaleScreen() {
       method,
       date,
     };
+    const cashImpact = method === 'Cash' ? Math.max(0, amountReceived - (changeOwed ? 0 : change)) : 0;
     const createdCredit: PosCredit | null = method === 'Credit' || shortfallAsCredit
       ? {
           id: makeRecordId(),
@@ -109,6 +122,15 @@ export default function SaleScreen() {
       sales: [sale, ...current.sales],
       credits: createdCredit ? [createdCredit, ...current.credits] : current.credits,
       changeOwed: createdChange ? [createdChange, ...current.changeOwed] : current.changeOwed,
+      cashTx: cashImpact > 0 ? [{
+        id: `cash-sale-${sale.id}`,
+        type: 'in' as const,
+        amount: cashImpact,
+        reason: `Cash sale · ${sale.items.map((item) => item.name).join(', ')}`,
+        date,
+        category: 'cash-sale' as const,
+        sourceId: `sale:${sale.id}`,
+      }, ...current.cashTx] : current.cashTx,
     }));
     setCart([]);
     setReceived('');
@@ -117,14 +139,37 @@ export default function SaleScreen() {
     setShortfallAsCredit(false);
     setChangeOwed(false);
     setErrorMessage('');
-    setBusy(false);
     router.replace('/');
   };
 
   const [error, setErrorMessage] = useState('');
 
   return (
-    <Screen>
+    <Screen
+      scrollRef={scrollRef}
+      footer={cartCount ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`View cart, ${cartCount} ${cartCount === 1 ? 'item' : 'items'}, total ${money(total)}`}
+          onPress={openCart}
+          style={({ pressed }) => [styles.cartDock, { backgroundColor: colors.card, borderColor: colors.border, opacity: pressed ? 0.94 : 1, transform: [{ scale: pressed ? 0.99 : 1 }] }]}
+          testID="sale-cart-dock"
+        >
+          <View style={[styles.cartDockIcon, { backgroundColor: colors.secondary }]}>
+            <Feather name="shopping-cart" size={19} color={colors.primary} />
+            <Text style={[styles.cartDockCount, { backgroundColor: colors.primary, color: colors.primaryForeground }]}>{cartCount}</Text>
+          </View>
+          <View style={styles.cartDockInfo}>
+            <Text style={[styles.cartDockLabel, { color: colors.mutedForeground }]}>CURRENT ORDER</Text>
+            <Text style={[styles.cartDockTotal, { color: colors.foreground }]}>{money(total)}</Text>
+          </View>
+          <View style={[styles.cartDockAction, { backgroundColor: colors.primary }]}>
+            <Text style={[styles.cartDockActionText, { color: colors.primaryForeground }]}>View Cart</Text>
+            <Feather name="chevron-up" size={17} color={colors.primaryForeground} />
+          </View>
+        </Pressable>
+      ) : undefined}
+    >
       <ScreenTitle
         eyebrow="Counter mode"
         title="New sale"
@@ -153,7 +198,8 @@ export default function SaleScreen() {
               {
                 backgroundColor: colors.card,
                 borderColor: colors.border,
-                opacity: product.stock < 1 ? 0.45 : pressed ? 0.75 : 1,
+                opacity: product.stock < 1 ? 0.45 : pressed ? 0.94 : 1,
+                transform: [{ scale: pressed ? 0.985 : 1 }],
               },
             ]}
             testID={`sale-product-${product.id}`}
@@ -245,10 +291,10 @@ export default function SaleScreen() {
           {method !== 'Credit' ? (
             <>
               <Field
-                label="Amount received"
+                label={method === 'Cash' ? 'Amount received · blank means exact total' : 'Amount received'}
                 value={received}
                 onChangeText={setReceived}
-                placeholder={method === 'Mobile Money' ? money(total) : '0.00'}
+                placeholder={method === 'Mobile Money' ? money(total) : `Exact total ${money(total)}`}
                 keyboardType="decimal-pad"
                 testID="sale-amount-received"
               />
@@ -308,7 +354,7 @@ export default function SaleScreen() {
           ) : null}
           {error ? <Text accessibilityRole="alert" style={[styles.error, { color: colors.destructive }]}>{error}</Text> : null}
           <AppButton
-            label={`Complete sale · ${money(total)}`}
+            label={busy ? 'Saving sale…' : `Complete sale · ${money(total)}`}
             icon="check-circle"
             disabled={busy}
             onPress={completeSale}
@@ -321,8 +367,16 @@ export default function SaleScreen() {
 }
 
 const styles = StyleSheet.create({
-  productGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 9 },
-  productTile: { width: '48%', flexGrow: 1, minHeight: 145, borderWidth: 1, borderRadius: 17, padding: 12, gap: 7 },
+  productGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 9, justifyContent: 'space-between' },
+  cartDock: { minHeight: 66, borderWidth: 1, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  cartDockIcon: { width: 40, height: 40, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  cartDockCount: { position: 'absolute', minWidth: 18, height: 18, borderRadius: 9, top: -4, right: -4, overflow: 'hidden', textAlign: 'center', fontFamily: 'DMSans_700Bold', fontSize: 10, lineHeight: 18 },
+  cartDockInfo: { flex: 1, gap: 2 },
+  cartDockLabel: { fontFamily: 'DMSans_700Bold', fontSize: 9, letterSpacing: 0.6 },
+  cartDockTotal: { fontFamily: 'DMSans_700Bold', fontSize: 17 },
+  cartDockAction: { minHeight: 42, borderRadius: 13, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
+  cartDockActionText: { fontFamily: 'DMSans_700Bold', fontSize: 12 },
+  productTile: { width: '47%', minHeight: 145, borderWidth: StyleSheet.hairlineWidth, borderRadius: 19, padding: 13, gap: 7, elevation: 1 },
   productTileTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2 },
   productIcon: { width: 30, height: 30, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   productName: { fontFamily: 'DMSans_600SemiBold', fontSize: 13, minHeight: 34 },
@@ -334,7 +388,7 @@ const styles = StyleSheet.create({
   cartName: { fontFamily: 'DMSans_600SemiBold', fontSize: 13 },
   note: { fontFamily: 'DMSans_400Regular', fontSize: 12, lineHeight: 18 },
   quantity: { flexDirection: 'row', alignItems: 'center', borderRadius: 10 },
-  qtyButton: { width: 30, height: 32, alignItems: 'center', justifyContent: 'center' },
+  qtyButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   qtyText: { minWidth: 18, textAlign: 'center', fontFamily: 'DMSans_700Bold', fontSize: 12 },
   cartSubtotal: { fontFamily: 'DMSans_700Bold', fontSize: 12, minWidth: 56, textAlign: 'right' },
   totalRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderTopWidth: StyleSheet.hairlineWidth, marginTop: 3 },
@@ -342,7 +396,7 @@ const styles = StyleSheet.create({
   totalValue: { fontFamily: 'DMSans_700Bold', fontSize: 19 },
   checkout: { gap: 14 },
   methodRow: { flexDirection: 'row', gap: 7 },
-  method: { flex: 1, borderWidth: 1, borderRadius: 12, minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
+  method: { flex: 1, borderWidth: 1, borderRadius: 14, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5 },
   methodText: { fontFamily: 'DMSans_600SemiBold', fontSize: 10 },
   shortcuts: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginTop: -7 },
   shortcut: { paddingHorizontal: 10, minHeight: 31, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },

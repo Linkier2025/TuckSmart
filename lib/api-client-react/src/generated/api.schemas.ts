@@ -96,6 +96,8 @@ export interface CashTransaction {
   amount: number;
   reason: string;
   date: string;
+  category?: 'cash-sale' | 'credit-repayment' | 'change-settlement' | 'opening-float' | 'additional-float' | 'other-cash-in' | 'personal-withdrawal' | 'shop-expense' | 'other-cash-out';
+  sourceId?: string;
 }
 
 export interface ShopState {

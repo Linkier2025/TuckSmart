@@ -1,5 +1,9 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getGetShopStateQueryKey, useGetShopState, useSyncShopState } from '@workspace/api-client-react';
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import {
+  getGetShopStateQueryKey,
+  useGetShopState,
+  useSyncShopState,
+} from "@workspace/api-client-react";
 import {
   EMPTY_POS_STATE,
   equalPosState,
@@ -8,8 +12,8 @@ import {
   normalizeLegacyPayments,
   type PosState,
   type ShopSyncRequest,
-} from '@workspace/api-zod';
-import * as Network from 'expo-network';
+} from "@workspace/api-zod";
+import * as Network from "expo-network";
 import React, {
   createContext,
   useCallback,
@@ -21,15 +25,16 @@ import React, {
   type Dispatch,
   type PropsWithChildren,
   type SetStateAction,
-} from 'react';
-import { AppState } from 'react-native';
+} from "react";
+import { AppState } from "react-native";
 
-type QueuedSync = Omit<ShopSyncRequest, 'baseState' | 'state'> & {
+type QueuedSync = Omit<ShopSyncRequest, "baseState" | "state"> & {
   baseState: PosState;
   state: PosState;
   attempted: boolean;
 };
-type SyncStatus = 'loading' | 'saved' | 'offline' | 'pending' | 'syncing' | 'failed';
+type SyncStatus =
+  "loading" | "saved" | "offline" | "pending" | "syncing" | "failed";
 type StoredBase = { revision: number; state: PosState };
 
 interface PosDataValue {
@@ -80,7 +85,7 @@ export function PosDataProvider({
   const [hasCachedState, setHasCachedState] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
   const [sending, setSending] = useState(false);
-  const [syncError, setSyncError] = useState('');
+  const [syncError, setSyncError] = useState("");
   const [conflicts, setConflicts] = useState<string[]>([]);
   const [retryNonce, setRetryNonce] = useState(0);
   const [serverHydrated, setServerHydrated] = useState(false);
@@ -109,20 +114,25 @@ export function PosDataProvider({
       AsyncStorage.getItem(storageKey),
       AsyncStorage.getItem(queueKey),
       AsyncStorage.getItem(baseKey),
-    ]).then(([storedState, storedQueue, storedBase]) => {
-      if (!alive) return;
-      const decodedState = safeJson<PosState>(storedState, EMPTY_POS_STATE);
-      const decodedQueue = safeJson<QueuedSync[]>(storedQueue, []);
-      const decodedBase = safeJson<StoredBase | null>(storedBase, null);
-      if (decodedBase) baseRef.current = decodedBase;
-      setState(normalizeLegacyPayments(decodedState));
-      queueRef.current = decodedQueue;
-      setQueue(decodedQueue);
-      setHasCachedState(storedState !== null);
-      setStorageReady(true);
-    }).catch(() => {
-      if (alive) setStorageReady(true);
-    });
+    ])
+      .then(([storedState, storedQueue, storedBase]) => {
+        if (!alive) return;
+        const decodedState = safeJson<PosState>(
+          storedState,
+          EMPTY_POS_STATE,
+        );
+        const decodedQueue = safeJson<QueuedSync[]>(storedQueue, []);
+        const decodedBase = safeJson<StoredBase | null>(storedBase, null);
+        if (decodedBase) baseRef.current = decodedBase;
+        setState(normalizeLegacyPayments(decodedState));
+        queueRef.current = decodedQueue;
+        setQueue(decodedQueue);
+        setHasCachedState(storedState !== null);
+        setStorageReady(true);
+      })
+      .catch(() => {
+        if (alive) setStorageReady(true);
+      });
     return () => {
       alive = false;
     };
@@ -130,25 +140,30 @@ export function PosDataProvider({
 
   useEffect(() => {
     let mounted = true;
-    const applyConnectivity = (connected?: boolean | null, reachable?: boolean | null) => {
+    const applyConnectivity = (
+      connected?: boolean | null,
+      reachable?: boolean | null,
+    ) => {
       if (!mounted) return;
       const online = connected === true && reachable !== false;
       setIsOnline(online);
       if (online) {
-        setSyncError('');
+        setSyncError("");
         setRetryNonce((value) => value + 1);
         void query.refetch();
       }
     };
 
-    void Network.getNetworkStateAsync().then((network) => {
-      applyConnectivity(network.isConnected, network.isInternetReachable);
-    }).catch(() => setIsOnline(false));
+    void Network.getNetworkStateAsync()
+      .then((network) => {
+        applyConnectivity(network.isConnected, network.isInternetReachable);
+      })
+      .catch(() => setIsOnline(false));
     const networkSubscription = Network.addNetworkStateListener((network) => {
       applyConnectivity(network.isConnected, network.isInternetReachable);
     });
-    const appSubscription = AppState.addEventListener('change', (status) => {
-      if (status === 'active') {
+    const appSubscription = AppState.addEventListener("change", (status) => {
+      if (status === "active") {
         setRetryNonce((value) => value + 1);
         void query.refetch();
       }
@@ -167,11 +182,17 @@ export function PosDataProvider({
       const currentQueue = queueRef.current;
       const tail = currentQueue.at(-1);
       if (tail && equalPosState(tail.state, normalized)) return;
-      if (!tail && !importIfEmpty && equalPosState(baseRef.current.state, normalized)) return;
+      if (
+        !tail &&
+        !importIfEmpty &&
+        equalPosState(baseRef.current.state, normalized)
+      )
+        return;
 
       const canReplaceTail = Boolean(tail && !tail.attempted);
-      const base = explicitBase
-        ?? (canReplaceTail && tail
+      const base =
+        explicitBase ??
+        (canReplaceTail && tail
           ? { revision: tail.baseRevision, state: tail.baseState }
           : tail
             ? {
@@ -190,7 +211,7 @@ export function PosDataProvider({
 
       if (canReplaceTail) saveQueue([...currentQueue.slice(0, -1), item]);
       else saveQueue([...currentQueue, item]);
-      setSyncError('');
+      setSyncError("");
     },
     [saveQueue],
   );
@@ -210,12 +231,16 @@ export function PosDataProvider({
     if (!initializedRef.current) {
       const oldBase = baseRef.current;
       const queued = queueRef.current.length > 0;
-      const localChanged = hasCachedState && !equalPosState(stateRef.current, oldBase.state);
+      const localChanged =
+        hasCachedState && !equalPosState(stateRef.current, oldBase.state);
       baseRef.current = remote;
       void AsyncStorage.setItem(baseKey, JSON.stringify(remote));
 
       if (!queued && remote.revision === 0 && hasShopData(stateRef.current)) {
-        enqueueSnapshot(stateRef.current, true, { revision: 0, state: EMPTY_POS_STATE });
+        enqueueSnapshot(stateRef.current, true, {
+          revision: 0,
+          state: EMPTY_POS_STATE,
+        });
       } else if (!queued && remote.revision > 0 && localChanged) {
         enqueueSnapshot(stateRef.current, false, oldBase);
       } else if (!queued && !localChanged) {
@@ -232,12 +257,22 @@ export function PosDataProvider({
     const oldBase = baseRef.current;
     baseRef.current = remote;
     void AsyncStorage.setItem(baseKey, JSON.stringify(remote));
-    if (queueRef.current.length === 0 && equalPosState(stateRef.current, oldBase.state)) {
+    if (
+      queueRef.current.length === 0 &&
+      equalPosState(stateRef.current, oldBase.state)
+    ) {
       setState(remote.state);
     } else if (queueRef.current.length === 0) {
       enqueueSnapshot(stateRef.current, false, oldBase);
     }
-  }, [baseKey, enqueueSnapshot, hasCachedState, query.data, state, storageReady]);
+  }, [
+    baseKey,
+    enqueueSnapshot,
+    hasCachedState,
+    query.data,
+    state,
+    storageReady,
+  ]);
 
   useEffect(() => {
     if (!storageReady || !serverHydrated) return;
@@ -265,36 +300,47 @@ export function PosDataProvider({
     saveQueue([attempted, ...queueRef.current.slice(1)]);
 
     const { attempted: _attempted, ...request } = attempted;
-    void mutation.mutateAsync({ data: request as unknown as ShopSyncRequest }).then(async (response) => {
-      const nextBase: StoredBase = {
-        revision: response.revision,
-        state: decodePosState(response.state),
-      };
-      baseRef.current = nextBase;
-      latestRemoteRevisionRef.current = Math.max(
-        latestRemoteRevisionRef.current,
-        response.revision,
-      );
-      await AsyncStorage.setItem(baseKey, JSON.stringify(nextBase));
-      const remaining = queueRef.current.filter(
-        (item) => item.operationId !== attempted.operationId,
-      );
-      saveQueue(remaining);
-      setConflicts(response.conflicts ?? []);
-      setSyncError('');
-      if (
-        remaining.length === 0 &&
-        equalPosState(stateRef.current, attempted.state)
-      ) {
-        setState(nextBase.state);
-      }
-      void query.refetch();
-    }).catch((error: unknown) => {
-      setSyncError(error instanceof Error ? error.message : 'Sync failed. Try again.');
-    }).finally(() => {
-      sendingRef.current = false;
-      setSending(false);
-    });
+    // Send the same JSON representation the API receives over HTTP. Local Zod
+    // types allow Date values while the generated wire type uses ISO strings.
+    const wireRequest = JSON.parse(JSON.stringify(request)) as Parameters<
+      typeof mutation.mutateAsync
+    >[0]["data"];
+    void mutation
+      .mutateAsync({ data: wireRequest })
+      .then(async (response) => {
+        const nextBase: StoredBase = {
+          revision: response.revision,
+          state: decodePosState(response.state),
+        };
+        baseRef.current = nextBase;
+        latestRemoteRevisionRef.current = Math.max(
+          latestRemoteRevisionRef.current,
+          response.revision,
+        );
+        await AsyncStorage.setItem(baseKey, JSON.stringify(nextBase));
+        const remaining = queueRef.current.filter(
+          (item) => item.operationId !== attempted.operationId,
+        );
+        saveQueue(remaining);
+        setConflicts(response.conflicts ?? []);
+        setSyncError("");
+        if (
+          remaining.length === 0 &&
+          equalPosState(stateRef.current, attempted.state)
+        ) {
+          setState(nextBase.state);
+        }
+        void query.refetch();
+      })
+      .catch((error: unknown) => {
+        setSyncError(
+          error instanceof Error ? error.message : "Sync failed. Try again.",
+        );
+      })
+      .finally(() => {
+        sendingRef.current = false;
+        setSending(false);
+      });
   }, [
     baseKey,
     isOnline,
@@ -308,22 +354,22 @@ export function PosDataProvider({
   ]);
 
   const retrySync = useCallback(() => {
-    setSyncError('');
+    setSyncError("");
     setRetryNonce((value) => value + 1);
     void query.refetch();
   }, [query.refetch]);
 
   const syncStatus: SyncStatus = !storageReady
-    ? 'loading'
-    : sending
-      ? 'syncing'
-      : syncError
-        ? 'failed'
-        : !isOnline
-          ? 'offline'
-          : queue.length
-            ? 'pending'
-            : 'saved';
+      ? "loading"
+      : sending
+        ? "syncing"
+        : syncError
+          ? "failed"
+          : !isOnline
+            ? "offline"
+            : queue.length
+              ? "pending"
+              : "saved";
 
   const value = useMemo(
     () => ({
@@ -335,14 +381,23 @@ export function PosDataProvider({
       retrySync,
       isOnline,
     }),
-    [state, syncStatus, syncError, conflicts, retrySync, isOnline],
+    [
+      state,
+      syncStatus,
+      syncError,
+      conflicts,
+      retrySync,
+      isOnline,
+    ],
   );
 
-  return <PosDataContext.Provider value={value}>{children}</PosDataContext.Provider>;
+  return (
+    <PosDataContext.Provider value={value}>{children}</PosDataContext.Provider>
+  );
 }
 
 export function usePosData(): PosDataValue {
   const value = useContext(PosDataContext);
-  if (!value) throw new Error('usePosData must be used inside PosDataProvider');
+  if (!value) throw new Error("usePosData must be used inside PosDataProvider");
   return value;
 }

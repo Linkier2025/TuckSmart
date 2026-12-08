@@ -5,7 +5,7 @@ import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollV
 import { usePosData } from '@/src/PosDataContext';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useMemo, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 const suggestedCategories = ['Grocery', 'Beverages', 'Bakery', 'Dairy', 'Snacks'];
 
@@ -54,7 +54,8 @@ export default function ProductFormScreen() {
       <KeyboardAwareScrollViewCompat
         style={{ flex: 1 }}
         contentContainerStyle={styles.content}
-        bottomOffset={70}
+        bottomOffset={32}
+        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
         keyboardShouldPersistTaps="handled"
       >
         <View style={styles.top}>

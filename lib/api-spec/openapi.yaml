@@ -216,6 +216,11 @@ components:
         date:
           type: string
           format: date-time
+        category:
+          type: string
+          enum: [cash-sale, credit-repayment, change-settlement, opening-float, additional-float, other-cash-in, personal-withdrawal, shop-expense, other-cash-out]
+        sourceId:
+          type: string
       required: [id, type, amount, reason, date]
     ShopState:
       type: object

@@ -18,4 +18,5 @@ export type {
   PosCredit,
   PosChangeOwed,
   PosCashTransaction,
+  CashMovementCategory,
 } from "./pos-domain";

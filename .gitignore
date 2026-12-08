@@ -47,3 +47,36 @@ Thumbs.db
 # Replit
 .cache/
 .local/
+
+# Private environment files. Keep the safe templates committed.
+.env
+.env.*
+!.env.example
+.envrc
+.direnv/
+
+# Local credentials and signing material
+*.pem
+*.key
+*.p8
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.mobileprovision
+credentials.json
+*credentials*.json
+service-account*.json
+
+# Local caches and generated build output
+.gradle/
+.metro/
+web-build/
+android/.gradle/
+android/app/build/
+ios/Pods/
+ios/build/
+*.apk
+*.aab
+*.ipa
+*.log

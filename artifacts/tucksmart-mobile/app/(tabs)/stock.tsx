@@ -5,45 +5,50 @@ import { makeRecordId } from '@workspace/api-zod';
 import { usePosData } from '@/src/PosDataContext';
 import { useRouter } from 'expo-router';
 import React, { useMemo, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
-const categories = ['All', 'Grocery', 'Beverages', 'Bakery', 'Dairy', 'Snacks'];
+const stockFilters = ['All Products', 'Low Stock', 'Out of Stock'];
+
+function categoryIcon(category: string): React.ComponentProps<typeof Feather>['name'] {
+  const value = category.toLowerCase();
+  if (value.includes('drink') || value.includes('beverage')) return 'coffee';
+  if (value.includes('snack') || value.includes('sweet')) return 'gift';
+  if (value.includes('grocery') || value.includes('food')) return 'shopping-bag';
+  if (value.includes('house') || value.includes('home')) return 'home';
+  return 'package';
+}
+
+function ProductImageArea({ category, imageUri }: { category: string; imageUri?: string }) {
+  const colors = useColors();
+  return (
+    <View style={[styles.imageArea, { backgroundColor: colors.secondary }]}>
+      {imageUri ? (
+        <Image source={{ uri: imageUri }} resizeMode="contain" style={StyleSheet.absoluteFill} />
+      ) : (
+        <View style={styles.imagePlaceholder}>
+          <Feather name={categoryIcon(category)} size={27} color={colors.primary} />
+        </View>
+      )}
+    </View>
+  );
+}
 
 export default function StockScreen() {
-  const { state, setState } = usePosData();
+  const { state } = usePosData();
   const router = useRouter();
   const colors = useColors();
+  const { width } = useWindowDimensions();
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('All');
+  const [stockFilter, setStockFilter] = useState('All Products');
+  const categories = useMemo(() => ['All', ...new Set(state.products.map((item) => item.category).filter(Boolean))], [state.products]);
   const filtered = useMemo(
     () => state.products.filter((item) =>
       item.name.toLowerCase().includes(query.trim().toLowerCase())
-      && (category === 'All' || item.category === category)),
-    [category, query, state.products],
+      && (category === 'All' || item.category === category)
+      && (stockFilter === 'All Products' || (stockFilter === 'Low Stock' && item.stock > 0 && item.stock <= 2) || (stockFilter === 'Out of Stock' && item.stock === 0))),
+    [category, query, state.products, stockFilter],
   );
-
-  const updateStock = (id: string | number, delta: number) => {
-    setState((current) => ({
-      ...current,
-      products: current.products.map((item) => item.id === id
-        ? { ...item, stock: Math.max(0, item.stock + delta), updatedAt: new Date().toISOString() }
-        : item),
-    }));
-  };
-
-  const remove = (id: string | number, name: string) => {
-    Alert.alert('Delete product?', `${name} will be removed from stock. Past sales remain in your records.`, [
-      { text: 'Keep product', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () => setState((current) => ({
-          ...current,
-          products: current.products.filter((item) => item.id !== id),
-        })),
-      },
-    ]);
-  };
 
   return (
     <Screen>
@@ -56,10 +61,11 @@ export default function StockScreen() {
             accessibilityRole="button"
             accessibilityLabel="Add product"
             onPress={() => router.push('/product')}
-            style={[styles.addCircle, { backgroundColor: colors.primary }]}
+            style={[styles.addButton, { backgroundColor: colors.primary }]}
             testID="add-product"
           >
             <Feather name="plus" size={21} color={colors.primaryForeground} />
+            <Text style={[styles.addButtonText, { color: colors.primaryForeground }]}>Add Product</Text>
           </Pressable>
         }
       />
@@ -73,7 +79,7 @@ export default function StockScreen() {
         returnKeyType="search"
         testID="stock-search"
       />
-      <View style={styles.chips}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
         {categories.map((item) => (
           <Pressable
             key={item}
@@ -94,68 +100,68 @@ export default function StockScreen() {
             ]}>{item}</Text>
           </Pressable>
         ))}
-      </View>
+      </ScrollView>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+        {stockFilters.map((item) => {
+          const active = stockFilter === item;
+          const accent = item === 'Low Stock' ? '#aa7000' : item === 'Out of Stock' ? colors.destructive : colors.primary;
+          const border = item === 'Low Stock' ? '#e3a222' : item === 'Out of Stock' ? '#dc6970' : colors.border;
+          const background = active
+            ? item === 'Low Stock' ? '#f4c54f' : item === 'Out of Stock' ? colors.destructive : colors.primary
+            : item === 'Low Stock' ? '#fff5df' : item === 'Out of Stock' ? '#fff0f1' : colors.card;
+          const foreground = active && item === 'Out of Stock'
+            ? colors.destructiveForeground
+            : item === 'All Products' && active
+              ? colors.primaryForeground
+              : accent;
+          const count = item === 'Low Stock'
+            ? ` (${state.products.filter((product) => product.stock > 0 && product.stock <= 2).length})`
+            : item === 'Out of Stock'
+              ? ` (${state.products.filter((product) => product.stock === 0).length})`
+              : '';
+          return (
+            <Pressable
+              key={item}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              onPress={() => setStockFilter(item)}
+              style={[styles.chip, { backgroundColor: background, borderColor: active ? accent : border }]}
+            >
+              <Text style={[styles.chipText, { color: foreground }]}>{item}{count}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
 
       {filtered.length ? (
         <View style={styles.list}>
           {filtered.map((product) => (
-            <Card key={String(product.id)} style={styles.productCard}>
+            <Card key={String(product.id)} style={[styles.productCard, { width: width < 282 ? width - 36 : (width - 46) / 2 }]}>
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel={`Edit ${product.name}`}
                 onPress={() => router.push({ pathname: '/product', params: { id: String(product.id) } })}
-                style={styles.productHeading}
+                style={({ pressed }) => [styles.productMain, { opacity: pressed ? 0.9 : 1, transform: [{ scale: pressed ? 0.99 : 1 }] }]}
               >
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.productName, { color: colors.foreground }]}>{product.name}</Text>
-                  <Text style={[styles.categoryText, { color: colors.mutedForeground }]}>{product.category}</Text>
+                <ProductImageArea category={product.category || ''} />
+                <View style={styles.productHeading}>
+                  <Text numberOfLines={2} style={[styles.productName, { color: colors.foreground }]}>{product.name}</Text>
+                  <Feather name="edit-2" size={15} color={colors.mutedForeground} />
                 </View>
-                <Feather name="edit-2" size={16} color={colors.mutedForeground} />
+                <Text style={[styles.statValue, { color: colors.primary }]}>{money(product.price)}</Text>
+                <View style={styles.stockInfo}>
+                  <Text style={[styles.stockQuantity, { color: colors.foreground }]}>{product.stock} available</Text>
+                  <View style={[
+                    styles.stockBadge,
+                    { backgroundColor: product.stock === 0 ? '#fff0f1' : product.stock <= 2 ? '#fff5df' : colors.secondary },
+                  ]}>
+                    <View style={[styles.stockDot, { backgroundColor: product.stock === 0 ? colors.destructive : product.stock <= 2 ? '#bc7b08' : colors.primary }]} />
+                    <Text style={[styles.stockBadgeText, { color: product.stock === 0 ? colors.destructive : product.stock <= 2 ? '#986400' : colors.secondaryForeground }]}>
+                      {product.stock === 0 ? 'Out' : product.stock <= 2 ? 'Low' : 'In stock'}
+                    </Text>
+                  </View>
+                </View>
               </Pressable>
-              <View style={[styles.productStats, { borderTopColor: colors.border }]}>
-                <View>
-                  <Text style={[styles.statCaption, { color: colors.mutedForeground }]}>SELL PRICE</Text>
-                  <Text style={[styles.statValue, { color: colors.foreground }]}>{money(product.price)}</Text>
-                </View>
-                <View>
-                  <Text style={[styles.statCaption, { color: colors.mutedForeground }]}>COST</Text>
-                  <Text style={[styles.statValue, { color: colors.foreground }]}>{money(product.cost)}</Text>
-                </View>
-                <View style={styles.stockAmount}>
-                  <Text style={[styles.statCaption, { color: colors.mutedForeground }]}>IN STOCK</Text>
-                  <Text style={[styles.statValue, { color: product.stock <= 2 ? colors.destructive : colors.primary }]}>{product.stock}</Text>
-                </View>
-              </View>
-              <View style={styles.productActions}>
-                <View style={[styles.quantity, { backgroundColor: colors.muted }]}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Remove one ${product.name} from stock`}
-                    onPress={() => updateStock(product.id, -1)}
-                    style={styles.quantityButton}
-                    testID={`stock-minus-${product.id}`}
-                  >
-                    <Feather name="minus" size={15} color={colors.foreground} />
-                  </Pressable>
-                  <Text style={[styles.quantityValue, { color: colors.foreground }]}>{product.stock}</Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Add one ${product.name} to stock`}
-                    onPress={() => updateStock(product.id, 1)}
-                    style={styles.quantityButton}
-                    testID={`stock-plus-${product.id}`}
-                  >
-                    <Feather name="plus" size={15} color={colors.foreground} />
-                  </Pressable>
-                </View>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => remove(product.id, product.name)}
-                  style={styles.deleteAction}
-                  testID={`delete-${product.id}`}
-                >
-                  <Feather name="trash-2" size={16} color={colors.destructive} />
-                </Pressable>
-              </View>
             </Card>
           ))}
         </View>
@@ -178,22 +184,22 @@ export default function StockScreen() {
 }
 
 const styles = StyleSheet.create({
-  addCircle: { width: 44, height: 44, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  chips: { flexDirection: 'row', gap: 7, flexWrap: 'wrap' },
-  chip: { minHeight: 34, borderWidth: 1, borderRadius: 12, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
+  addButton: { minHeight: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 5, paddingHorizontal: 13 },
+  addButtonText: { fontFamily: 'DMSans_700Bold', fontSize: 11 },
+  chips: { flexDirection: 'row', gap: 7, paddingRight: 18 },
+  chip: { minHeight: 40, borderWidth: 1, borderRadius: 20, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14 },
   chipText: { fontFamily: 'DMSans_600SemiBold', fontSize: 11 },
-  list: { gap: 11 },
-  productCard: { gap: 12, padding: 14 },
-  productHeading: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  productName: { fontFamily: 'DMSans_700Bold', fontSize: 16 },
-  categoryText: { fontFamily: 'DMSans_400Regular', fontSize: 11, marginTop: 3 },
-  productStats: { flexDirection: 'row', justifyContent: 'space-between', borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12 },
-  statCaption: { fontFamily: 'DMSans_700Bold', fontSize: 9, letterSpacing: 0.55 },
-  statValue: { fontFamily: 'DMSans_700Bold', fontSize: 14, marginTop: 3 },
-  stockAmount: { alignItems: 'flex-end' },
-  productActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  quantity: { flexDirection: 'row', alignItems: 'center', borderRadius: 12, gap: 4, paddingHorizontal: 4, minHeight: 36 },
-  quantityButton: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center' },
-  quantityValue: { minWidth: 28, textAlign: 'center', fontFamily: 'DMSans_700Bold', fontSize: 13 },
-  deleteAction: { width: 40, height: 38, alignItems: 'center', justifyContent: 'center' },
+  list: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, justifyContent: 'space-between', alignItems: 'stretch' },
+  productCard: { padding: 10, minHeight: 220, borderRadius: 18, elevation: 1 },
+  productMain: { flex: 1, justifyContent: 'space-between', gap: 5 },
+  imageArea: { width: '100%', aspectRatio: 1.55, borderRadius: 14, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  imagePlaceholder: { flex: 1, width: '100%', alignItems: 'center', justifyContent: 'center' },
+  stockBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 7, paddingVertical: 4, borderRadius: 11 },
+  stockDot: { width: 6, height: 6, borderRadius: 3 },
+  stockBadgeText: { fontFamily: 'DMSans_600SemiBold', fontSize: 9 },
+  productHeading: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  productName: { flex: 1, minHeight: 34, fontFamily: 'DMSans_700Bold', fontSize: 13, lineHeight: 17 },
+  statValue: { fontFamily: 'DMSans_700Bold', fontSize: 19, marginTop: 0 },
+  stockInfo: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 4 },
+  stockQuantity: { fontFamily: 'DMSans_500Medium', fontSize: 10, flexShrink: 1 },
 });

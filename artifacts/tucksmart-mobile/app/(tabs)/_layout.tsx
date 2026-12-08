@@ -16,13 +16,13 @@ function LiquidTabs() {
         <NativeTabs.Trigger.Icon sf={{ default: 'house', selected: 'house.fill' }} />
         <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="sale">
+      <NativeTabs.Trigger name="history">
         <NativeTabs.Trigger.Icon sf={{ default: 'cart', selected: 'cart.fill' }} />
-        <NativeTabs.Trigger.Label>Sale</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Label>Sales</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="stock">
         <NativeTabs.Trigger.Icon sf={{ default: 'shippingbox', selected: 'shippingbox.fill' }} />
-        <NativeTabs.Trigger.Label>Stock</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Label>Products</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="reports">
         <NativeTabs.Trigger.Icon sf={{ default: 'chart.bar', selected: 'chart.bar.fill' }} />
@@ -61,7 +61,11 @@ function ClassicTabs() {
           backgroundColor: isIOS ? 'transparent' : colors.card,
           borderTopWidth: isWeb ? 1 : StyleSheet.hairlineWidth,
           borderTopColor: colors.border,
-          elevation: 0,
+          elevation: 8,
+          shadowColor: '#173b2b',
+          shadowOffset: { width: 0, height: -3 },
+          shadowOpacity: 0.06,
+          shadowRadius: 10,
           paddingBottom: isWeb ? 0 : insets.bottom,
           height: isWeb ? 84 : 60 + insets.bottom,
         },
@@ -75,12 +79,10 @@ function ClassicTabs() {
       }}
     >
       <Tabs.Screen name="index" options={{ title: 'Home', tabBarIcon: icon('home') }} />
-      <Tabs.Screen name="sale" options={{ title: 'Sale', tabBarIcon: icon('shopping-cart') }} />
-      <Tabs.Screen name="stock" options={{ title: 'Stock', tabBarIcon: icon('box') }} />
+      <Tabs.Screen name="history" options={{ title: 'Sales', tabBarIcon: icon('shopping-cart') }} />
+      <Tabs.Screen name="stock" options={{ title: 'Products', tabBarIcon: icon('box') }} />
       <Tabs.Screen name="reports" options={{ title: 'Reports', tabBarIcon: icon('bar-chart-2') }} />
       <Tabs.Screen name="profile" options={{ title: 'Profile', tabBarIcon: icon('user') }} />
-      <Tabs.Screen name="activity" options={{ href: null }} />
-      <Tabs.Screen name="sales" options={{ href: null }} />
     </Tabs>
   );
 }

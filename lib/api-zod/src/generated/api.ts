@@ -85,7 +85,9 @@ export const GetShopStateResponse = zod.object({
   "type": zod.enum(['in', 'out']),
   "amount": zod.number(),
   "reason": zod.string(),
-  "date": zod.coerce.date()
+  "date": zod.coerce.date(),
+  "category": zod.enum(['cash-sale', 'credit-repayment', 'change-settlement', 'opening-float', 'additional-float', 'other-cash-in', 'personal-withdrawal', 'shop-expense', 'other-cash-out']).optional(),
+  "sourceId": zod.string().optional()
 }))
 }),
   "conflicts": zod.array(zod.string())
@@ -168,7 +170,9 @@ export const SyncShopStateBody = zod.object({
   "type": zod.enum(['in', 'out']),
   "amount": zod.number(),
   "reason": zod.string(),
-  "date": zod.coerce.date()
+  "date": zod.coerce.date(),
+  "category": zod.enum(['cash-sale', 'credit-repayment', 'change-settlement', 'opening-float', 'additional-float', 'other-cash-in', 'personal-withdrawal', 'shop-expense', 'other-cash-out']).optional(),
+  "sourceId": zod.string().optional()
 }))
 }),
   "state": zod.object({
@@ -234,7 +238,9 @@ export const SyncShopStateBody = zod.object({
   "type": zod.enum(['in', 'out']),
   "amount": zod.number(),
   "reason": zod.string(),
-  "date": zod.coerce.date()
+  "date": zod.coerce.date(),
+  "category": zod.enum(['cash-sale', 'credit-repayment', 'change-settlement', 'opening-float', 'additional-float', 'other-cash-in', 'personal-withdrawal', 'shop-expense', 'other-cash-out']).optional(),
+  "sourceId": zod.string().optional()
 }))
 }),
   "importIfEmpty": zod.boolean().default(syncShopStateBodyImportIfEmptyDefault)
@@ -305,7 +311,9 @@ export const SyncShopStateResponse = zod.object({
   "type": zod.enum(['in', 'out']),
   "amount": zod.number(),
   "reason": zod.string(),
-  "date": zod.coerce.date()
+  "date": zod.coerce.date(),
+  "category": zod.enum(['cash-sale', 'credit-repayment', 'change-settlement', 'opening-float', 'additional-float', 'other-cash-in', 'personal-withdrawal', 'shop-expense', 'other-cash-out']).optional(),
+  "sourceId": zod.string().optional()
 }))
 }),
   "conflicts": zod.array(zod.string())

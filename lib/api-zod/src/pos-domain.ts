@@ -68,7 +68,20 @@ export interface PosCashTransaction {
   amount: number;
   reason: string;
   date: string;
+  category?: CashMovementCategory;
+  sourceId?: string;
 }
+
+export type CashMovementCategory =
+  | "cash-sale"
+  | "credit-repayment"
+  | "change-settlement"
+  | "opening-float"
+  | "additional-float"
+  | "other-cash-in"
+  | "personal-withdrawal"
+  | "shop-expense"
+  | "other-cash-out";
 
 export interface PosState {
   profile: PosShopProfile;

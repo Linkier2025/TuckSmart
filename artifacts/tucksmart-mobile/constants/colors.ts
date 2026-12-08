@@ -15,28 +15,28 @@
 const colors = {
   light: {
     // Legacy aliases (kept for backward compatibility)
-    text: '#182a20',
-    tint: '#1e7150',
+    text: '#171c1a',
+    tint: '#159b65',
 
     // Core surfaces
-    background: '#f7faf8',
-    foreground: '#182a20',
+    background: '#f6f8f7',
+    foreground: '#171c1a',
 
     // Cards / elevated surfaces
     card: '#ffffff',
-    cardForeground: '#182a20',
+    cardForeground: '#171c1a',
 
     // Primary action color (buttons, links, active states)
-    primary: '#1e7150',
+    primary: '#159b65',
     primaryForeground: '#ffffff',
 
     // Secondary / less-emphasis interactive surfaces
-    secondary: '#e1eee5',
-    secondaryForeground: '#185d42',
+    secondary: '#eaf5ef',
+    secondaryForeground: '#116b47',
 
     // Muted / subdued elements (dividers, timestamps, placeholders)
     muted: '#edf3ef',
-    mutedForeground: '#657a70',
+    mutedForeground: '#77817d',
 
     // Accent highlights (badges, selected items, focus rings)
     accent: '#fbedce',
@@ -47,8 +47,8 @@ const colors = {
     destructiveForeground: '#ffffff',
 
     // Borders and input outlines
-    border: '#d6e2da',
-    input: '#cfded5',
+    border: '#e5ece8',
+    input: '#e5ece8',
   },
 
   dark: {
