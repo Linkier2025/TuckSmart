@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "TuckSmart Mobile",
-    "slug": "tucksmart-mobile",
+    "slug": "tucksmart-pos",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -28,9 +28,9 @@
     },
     "extra": {
       "eas": {
-        "projectId": "fca28e60-99c0-461a-9b5b-6d1f33f54a06"
+        "projectId": "00815b72-dfb0-4c51-a2e0-20ffc2348744"
       }
     },
-    "owner": "tuck-smart_dev"
+    "owner": "tuck-smartdevs-team"
   }
 }
